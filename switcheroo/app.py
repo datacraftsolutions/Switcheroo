@@ -339,7 +339,7 @@ class Window(QWidget):
         option_box.setVerticalSpacing(6)
         for i, (key, text) in enumerate((("wallpaper", "Wallpaper"), ("lock", "Lock screen"), ("fonts", "Font"),
                                          ("icons", "Icons"), ("pointer", "Mouse pointer"), ("sounds", "Sounds"),
-                                         ("panel", "Taskbar position and size"), ("drawer", "App drawer"))):
+                                         ("panel", "Taskbar position and size"), ("drawer", "App drawer"), ("windows", "Window behavior"))):
             c = QCheckBox(text)
             c.setChecked(self.state["options"][key])
             c.toggled.connect(lambda on, k=key: self.change_option(k, on))

@@ -7,8 +7,8 @@ Ubuntu or Pop!_OS, in light or dark, with your own accent color, shade and tint.
 
 You need KDE Plasma 6 on a Debian or Ubuntu based system, such as Kubuntu.
 
-1. Download `switcheroo_1.3.1_all.deb`.
-2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.3.1_all.deb` in the
+1. Download `switcheroo_1.4.0_all.deb`.
+2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.4.0_all.deb` in the
    folder you downloaded it to.
 3. Open Switcheroo from the app menu, pick a look and press Apply look. Show app drawer lets you see its app drawer first.
 
@@ -34,6 +34,21 @@ Switcheroo, so they are in the style of each system, not copies. Untick any of t
 - If you have turned system sounds off in KDE, they stay off.
 - Only the lock screen's picture changes. Its layout, password and timeout are never touched.
 - The login screen, which you see before logging in, is not changed.
+
+## Window behavior
+
+| Look | How windows behave |
+|---|---|
+| Windows 11 | Drag a window to the top of the screen for snap layouts: drop it on a box to place it there. Edges and corners snap too |
+| Windows 10 | Edges and corners snap |
+| Windows XP | No snapping |
+| macOS | Top-left corner shows all windows. Windows shrink into the dock, and Alt+Tab switches between apps |
+| iPad | Apps open full size. Swipe up from the bottom on a touchscreen to see all windows |
+| Pixel Tablet | The same, with window pictures in Alt+Tab |
+| Ubuntu | Top-left corner shows all windows. Edges snap, and Alt+Tab switches between apps |
+| Pop!_OS | Windows tile side by side. Drag one onto another to swap them, drag between them to resize, and press Meta+Y to turn tiling on or off |
+
+Untick Window behavior under Also change to keep your own.
 
 ## Saved looks
 
@@ -65,7 +80,8 @@ window borders and the taskbar. `engine.py` saves a snapshot before every change
 `panel.js` arranges the taskbar: your own panel keeps the tray, clock and other widgets, and the launcher and pinned
 apps move to a separate dock for the macOS, iPad, Pixel, Ubuntu and Pop!_OS looks. `drawer/` is the app drawer,
 a Plasma widget with one layout per look; it takes the place of your launcher unless "App drawer" is unticked. `watch.py` runs only while Desktop 2 has its own look
-or a look is on Auto, and `daylight.py` decides when it is dark. `pointers.py` draws the mouse pointers and `chimes.py` makes the sounds.
+or a look is on Auto, and `daylight.py` decides when it is dark. `windows.py` lists how windows
+behave, and `kwin/` has the snap layouts and tiling. `pointers.py` draws the mouse pointers and `chimes.py` makes the sounds.
 Snapshots are in `~/.local/share/switcheroo/snapshots`;
 the first one is never deleted.
 

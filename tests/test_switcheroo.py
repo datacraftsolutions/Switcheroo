@@ -2,6 +2,7 @@
 import itertools
 import json
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -22,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 TMP = tempfile.TemporaryDirectory()   # never the real home
 os.environ["XDG_CONFIG_HOME"], os.environ["XDG_DATA_HOME"] = TMP.name + "/config", TMP.name + "/data"
 
-from switcheroo import chimes, daylight, engine, generate, pointers, saved   # noqa: E402
+from switcheroo import chimes, daylight, engine, generate, pointers, saved, windows   # noqa: E402
 from switcheroo.art import paint_desktop   # noqa: E402
 from switcheroo.color import contrast, from_oklab, oklab, rgb   # noqa: E402
 from switcheroo.looks import LOOKS, Choice, dock_height, palette   # noqa: E402
@@ -217,6 +218,25 @@ class Files(unittest.TestCase):
                     pictures.append(img)
                 self.assertNotEqual(*pictures)
         del app
+
+    @unittest.skipUnless(shutil.which("kwriteconfig6"), "needs KDE")
+    def test_empty_setting_is_not_a_missing_one(self):
+        engine.CONFIG.mkdir(parents=True, exist_ok=True)
+        file = engine.CONFIG / "kwinrc"
+        engine.kwrite("kwinrc", "org.kde.kdecoration2", "ButtonsOnRight", "")   # macOS: all buttons on the left
+        self.assertIn("ButtonsOnRight=\n", file.read_text())
+        engine.kdelete("kwinrc", "org.kde.kdecoration2", "ButtonsOnRight")
+        self.assertNotIn("ButtonsOnRight", file.read_text())
+
+    def test_window_behavior(self):
+        self.assertEqual(set(windows.BEHAVIOR), {look.id for look in LOOKS})
+        keys = [{(g, k) for g, k, _ in windows.settings(look.id)} for look in LOOKS]
+        self.assertTrue(all(k == keys[0] for k in keys))   # so no look leaves something behind
+        for look in LOOKS:
+            self.assertTrue(all(isinstance(v, str) and v for _, _, v in windows.settings(look.id)))
+        for name in windows.SCRIPTS:
+            folder = ROOT / "switcheroo/kwin" / name
+            self.assertEqual(json.loads((folder / "metadata.json").read_text())["KPlugin"]["Id"], name)
 
     def test_wrong_desktop_is_explained(self):
         def check(**env):

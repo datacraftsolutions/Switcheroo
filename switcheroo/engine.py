@@ -11,6 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import daylight, generate
+from . import windows as window_rules
 from .looks import BAR_HEIGHT, BY_ID, DOCK_MAX, DOCK_MIN, Choice, dock_height, in_mode, palette
 
 HOME = Path.home()
@@ -43,7 +44,7 @@ SINGLE_KEYS = {
     "lock_image": ("kscreenlockerrc", LOCK_IMAGE, "Image"),
     "lock_preview": ("kscreenlockerrc", LOCK_IMAGE, "PreviewImage"),
 }
-DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, pointer=True, sounds=True, lock=True, panel=True, drawer=True, dock=100,   # dock is a percentage
+DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, pointer=True, sounds=True, lock=True, windows=True, panel=True, drawer=True, dock=100,   # dock is a percentage
                        schedule="sun", dark_from="19:00", dark_until="07:00")   # for looks that follow the time of day
 
 
@@ -101,9 +102,12 @@ def kread(file, group, key):
 
 
 def kwrite(file, group, key, value):
-    """An empty value removes the setting."""
-    run("kwriteconfig6", "--notify", "--file", file, *_groups(group), "--key", key,
-        *([value] if value else ["--delete", ""]))
+    run("kwriteconfig6", "--notify", "--file", file, *_groups(group), "--key", key, value)
+
+
+def kdelete(file, group, key):
+    """Back to KDE's default. Not the same as an empty value: no buttons on one side is a choice."""
+    run("kwriteconfig6", "--notify", "--file", file, *_groups(group), "--key", key, "--delete", "")
 
 
 def notify_apps(kind):
@@ -128,6 +132,28 @@ def change_pointer(name):
 
 def kwin_reload():
     run("busctl", "--user", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure", check=False)
+
+
+def load_behavior():
+    """Make KWin load and unload animations and scripts as kwinrc says. Reloading its settings is not enough."""
+    def call(path, interface, method, *args):
+        return run("busctl", "--user", "call", "org.kde.KWin", path, interface, method, *args, check=False)
+    for effect, default in (("magiclamp", "false"), ("squash", "true")):
+        on = (kread("kwinrc", "Plugins", f"{effect}Enabled") or default) == "true"
+        call("/Effects", "org.kde.kwin.Effects", "loadEffect" if on else "unloadEffect", "s", effect)
+    call("/Effects", "org.kde.kwin.Effects", "reconfigureEffect", "s", "overview")
+    wanted = {s: kread("kwinrc", "Plugins", f"{s}Enabled") == "true" for s in window_rules.SCRIPTS}
+    for _ in range(8):   # KWin rereads its settings a moment after being asked to
+        loaded = {s: "true" in call("/Scripting", "org.kde.kwin.Scripting", "isScriptLoaded", "s", s) for s in wanted}
+        if loaded == wanted:
+            return
+        for script, on in wanted.items():
+            if loaded[script] and not on:
+                call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", "s", script)
+        time.sleep(0.3)
+        if any(on and not loaded[s] for s, on in wanted.items()):
+            call("/Scripting", "org.kde.kwin.Scripting", "start")
+            time.sleep(0.2)
 
 
 def plasma_script(js):
@@ -359,7 +385,8 @@ def _restore(folder, say):
         attempt("Mouse pointer", lambda: change_pointer(keys["pointer"] or "breeze_cursors"))
         for name in ("sounds", "lock_plugin", "lock_image", "lock_preview"):
             if kread(*SINGLE_KEYS[name]) != keys[name]:
-                attempt("Sounds and lock screen", lambda: kwrite(*SINGLE_KEYS[name], keys[name]))
+                attempt("Sounds and lock screen", lambda: kwrite(*SINGLE_KEYS[name], keys[name]) if keys[name]
+                        else kdelete(*SINGLE_KEYS[name]))
     for schema, key, value in info["gsettings"]:
         if value:
             attempt("App settings", lambda: run("gsettings", "set", schema, key, value))
@@ -390,6 +417,7 @@ def _restore(folder, say):
     notify_fonts()
     notify_apps(0)
     kwin_reload()
+    load_behavior()
     sync_watcher(load_state())
     return problems
 
@@ -471,11 +499,15 @@ def panel_script(spec):
 
 def install_drawer():
     """Put the app drawer widget where Plasma looks for widgets."""
-    source, target = Path(__file__).with_name("drawer"), DATA / "plasma/plasmoids/org.switcheroo.drawer"
+    _install(Path(__file__).with_name("drawer"), DATA / "plasma/plasmoids/org.switcheroo.drawer")
+
+
+def _install(source, target):
+    """Copy a folder if it is missing or different."""
     files = {f.relative_to(source): f.read_bytes() for f in source.rglob("*") if f.is_file()}
     have = {f.relative_to(target): f.read_bytes() for f in target.rglob("*") if f.is_file()} if target.is_dir() else {}
     if files != have:
-        work = target.with_name(".org.switcheroo.drawer-new")
+        work = target.with_name(f".{target.name}-new")
         shutil.rmtree(work, ignore_errors=True)
         shutil.copytree(source, work)
         shutil.rmtree(target, ignore_errors=True)
@@ -549,6 +581,16 @@ def show(choice, options, include_panel, say=lambda s: None):
         plasma_script("panels().forEach(function(p){p.widgets('org.switcheroo.drawer').forEach(function(w){"
                       f"w.currentConfigGroup=['General'];w.writeConfig('dark',{json.dumps(dark)});w.reloadConfig()}})}})")
     step("Styling the taskbar", taskbar)
+
+    if options["windows"]:
+        def behavior():
+            for name in window_rules.SCRIPTS:
+                _install(Path(__file__).with_name("kwin") / name, DATA / "kwin/scripts" / name)
+            for group, name, value in window_rules.settings(look.id):
+                kwrite("kwinrc", group, name, value)
+            kwin_reload()
+            load_behavior()
+        step("Setting how windows behave", behavior)
 
     def picture():
         from .art import save_wallpaper

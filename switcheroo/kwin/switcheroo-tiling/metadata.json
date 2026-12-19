@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "switcheroo-tiling",
+        "Name": "Switcheroo tiling",
+        "Description": "Places windows side by side. Meta+Y turns it on and off",
+        "License": "MIT",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "javascript"
+}

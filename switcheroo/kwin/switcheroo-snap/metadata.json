@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "switcheroo-snap",
+        "Name": "Switcheroo snap layouts",
+        "Description": "Drag a window to the top of the screen to choose a layout",
+        "License": "MIT",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "declarativescript"
+}
