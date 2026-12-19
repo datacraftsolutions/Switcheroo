@@ -246,6 +246,17 @@ class Files(unittest.TestCase):
         for name in re.findall(r'(?:symbol|name): "([a-z]+)"', text):
             self.assertTrue((ui / f"symbols/switcheroo-{name}.svg").is_file(), name)
 
+    def test_menu_text_can_be_read_on_the_window(self):
+        for look in LOOKS:
+            for mode in ("light", "dark"):
+                for accent in (None, "#1f6fd6", "#e0662a", "#8a8a2c"):
+                    p = palette(Choice(look.id, mode, accent))
+                    text = generate.color_scheme(p, "x", "X")
+                    for part in re.findall(r"\[Colors:Header\](?:\[Inactive\])?\n(.*?)\n\n", text, re.S):
+                        fg = re.search(r"ForegroundNormal=(\d+),(\d+),(\d+)", part)
+                        self.assertGreaterEqual(contrast("#%02x%02x%02x" % tuple(map(int, fg.groups())), p["window"]), 4,
+                                                f"{look.id} {mode} {accent}")
+
     def test_wrong_desktop_is_explained(self):
         def check(**env):
             with mock.patch.dict(os.environ, env):

@@ -130,7 +130,7 @@ class Choice:
     @property
     def key(self):
         # Bump the number when generated files change, so KDE does not reuse cached ones.
-        raw = json.dumps([1, {k: v for k, v in asdict(self).items() if k != "auto"}], sort_keys=True)
+        raw = json.dumps([2, {k: v for k, v in asdict(self).items() if k != "auto"}], sort_keys=True)
         return f"switcheroo-{self.look}-{self.mode}-{hashlib.sha1(raw.encode()).hexdigest()[:6]}"
 
 

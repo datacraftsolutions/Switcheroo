@@ -1,5 +1,5 @@
 """Turns a palette into the files KDE, GTK and the window manager read."""
-from .color import lighten, mix, on, readable, rgb
+from .color import contrast, lighten, mix, on, readable, rgb
 
 
 def _c(h):
@@ -24,7 +24,11 @@ def color_scheme(p, name, label, panel=False):
     win, fg = (p["panel"], p["panel_fg"]) if panel else (p["window"], p["text"])
     view = mix(win, fg, 0.05) if panel else p["view"]
     button = mix(win, fg, 0.1) if panel else p["button"]
-    head, head_fg = (win, fg) if panel else (p["title"], p["title_fg"])
+    # Apps draw their menus and toolbars with the header text color, sometimes on the window's background. So the header
+    # is like the title bar only if its text can be read on both. Windows XP has a blue title bar and beige menus.
+    calm = not panel and min(contrast(p[k], p["window"]) for k in ("title_fg", "title_off_fg")) >= 4
+    head, head_fg = (p["title"], p["title_fg"]) if calm else (win, fg)
+    off, off_fg = (p["title_off"], p["title_off_fg"]) if calm else (win, fg)
     tip = mix(p["window"], p["text"], 0.04)
     # A taskbar in the accent color needs a highlight that still shows on it.
     accent = readable(p["accent"], [win], 1.6) if panel else p["accent"]
@@ -35,7 +39,7 @@ def color_scheme(p, name, label, panel=False):
         "[ColorEffects:Inactive]\nChangeSelectionColor=true\nEnable=false\n",
         _group(q, "Window", win, fg), _group(q, "View", view, fg, None if panel else p["alt"]),
         _group(q, "Button", button, fg), _group(q, "Header", head, head_fg),
-        _group(q, "Header][Inactive", win if panel else p["title_off"], fg if panel else p["title_off_fg"]),
+        _group(q, "Header][Inactive", off, off_fg),
         _group(q, "Tooltip", tip, readable(p["text"], [tip], 7)),
         _group(q, "Complementary", win if panel else p["panel"], fg if panel else p["panel_fg"]),
         _group(q, "Selection", accent, on(accent), lighten(accent, -0.06)),

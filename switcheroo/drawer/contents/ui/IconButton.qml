@@ -31,6 +31,9 @@ MouseArea {
         anchors.verticalCenter: parent.verticalCenter
         x: button.wide ? 12 : (parent.width - width) / 2
         source: button.icon
+        // One-color icons follow the text next to them, not the taskbar
+        Kirigami.Theme.inherit: false
+        Kirigami.Theme.textColor: button.ink
     }
     Symbol {
         width: 18; height: 18

@@ -47,6 +47,8 @@ MouseArea {
         id: icon
         width: tile.iconSize; height: width
         source: tile.model.decoration
+        Kirigami.Theme.inherit: false
+        Kirigami.Theme.textColor: tile.ink
         x: tile.row ? 12 : (tile.width - width) / 2
         y: tile.row ? (tile.height - height) / 2 : Math.max(6, (tile.height - height - name.height - 8) / 2)
     }
