@@ -18,6 +18,7 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
 STATE = CONFIG / "switcheroo/state.json"
 SNAPSHOTS = DATA / "switcheroo/snapshots"
+POINTERS = HOME / ".icons"   # the one personal folder that KDE, GTK and X11 programs all search
 AUTOSTART = CONFIG / "autostart/switcheroo-watch.desktop"
 KEEP_SNAPSHOTS = 20
 PROJECT = Path(__file__).resolve().parent.parent
@@ -33,7 +34,16 @@ CONFIG_FILES = [
 APPLETS = "plasma-org.kde.plasma.desktop-appletsrc"
 GSETTINGS = [("org.gnome.desktop.interface", k) for k in
              ("color-scheme", "gtk-theme", "icon-theme", "font-name", "document-font-name")]
-DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, panel=True, drawer=True, dock=100,   # dock is a percentage
+# Files that hold other settings too, such as the lock screen's timeout. Only these keys are saved and put back.
+LOCK_IMAGE = ("Greeter", "Wallpaper", "org.kde.image", "General")
+SINGLE_KEYS = {
+    "pointer": ("kcminputrc", ("Mouse",), "cursorTheme"),
+    "sounds": ("kdeglobals", ("Sounds",), "Theme"),
+    "lock_plugin": ("kscreenlockerrc", ("Greeter",), "WallpaperPlugin"),
+    "lock_image": ("kscreenlockerrc", LOCK_IMAGE, "Image"),
+    "lock_preview": ("kscreenlockerrc", LOCK_IMAGE, "PreviewImage"),
+}
+DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, pointer=True, sounds=True, lock=True, panel=True, drawer=True, dock=100,   # dock is a percentage
                        schedule="sun", dark_from="19:00", dark_until="07:00")   # for looks that follow the time of day
 
 
@@ -81,12 +91,19 @@ def write(path, text):
     os.replace(tmp, path)
 
 
+def _groups(group):
+    return [a for g in ((group,) if isinstance(group, str) else group) for a in ("--group", g)]
+
+
 def kread(file, group, key):
-    return run("kreadconfig6", "--file", file, "--group", group, "--key", key, check=False).strip()
+    """`group` is a name, or several names for a group inside a group."""
+    return run("kreadconfig6", "--file", file, *_groups(group), "--key", key, check=False).strip()
 
 
 def kwrite(file, group, key, value):
-    run("kwriteconfig6", "--notify", "--file", file, "--group", group, "--key", key, value)
+    """An empty value removes the setting."""
+    run("kwriteconfig6", "--notify", "--file", file, *_groups(group), "--key", key,
+        *([value] if value else ["--delete", ""]))
 
 
 def notify_apps(kind):
@@ -102,6 +119,11 @@ def notify_fonts():
 def change_icons(name):
     """Call this before changing colors: open apps redraw their icons when the colors change."""
     run(libexec("plasma-changeicons"), name)
+
+
+def change_pointer(name):
+    if name != kread(*SINGLE_KEYS["pointer"]):
+        run("plasma-apply-cursortheme", name)
 
 
 def kwin_reload():
@@ -238,7 +260,23 @@ def restore_panels(saved):
     raise SwitcherooError("Plasma did not answer")
 
 
+def single_keys():
+    return {name: kread(*where) for name, where in SINGLE_KEYS.items()}
+
+
+def _complete_old_snapshots(keys):
+    """Snapshots from before version 1.3 lack these keys. Switcheroo had not changed them yet,
+    so what is set the first time this runs is also what was set back then."""
+    for folder in snapshots():
+        file = folder / "snapshot.json"
+        info = json.loads(file.read_text())
+        if "keys" not in info:
+            write(file, json.dumps(dict(info, keys=keys), indent=2))
+
+
 def take_snapshot(reason):
+    keys = single_keys()
+    _complete_old_snapshots(keys)
     files = CONFIG_FILES + _app_overrides()
     folder = SNAPSHOTS / time.strftime("%Y%m%d-%H%M%S")
     while folder.exists():
@@ -255,7 +293,7 @@ def take_snapshot(reason):
     work.mkdir(parents=True, exist_ok=True)
     (work / "snapshot.json").write_text(json.dumps(
         {"reason": reason, "files": files, "present": present, "gsettings": settings,
-         "panels": live_panels()}, indent=2))
+         "keys": keys, "panels": live_panels()}, indent=2))
     os.replace(work, folder)   # appears only once it is complete
     _tidy()
     return folder
@@ -275,10 +313,13 @@ def clean_generated(state):
     """Remove generated themes that no saved choice or snapshot uses."""
     text = " ".join((s / "config" / f).read_text(errors="ignore") for s in snapshots()
                     for f in ("kdeglobals", "plasmarc", "kwinrc", APPLETS) if (s / "config" / f).is_file())
+    text += " ".join((s / "snapshot.json").read_text() for s in snapshots()) + json.dumps(single_keys())
     keep = set(re.findall(r"switcheroo-[a-z0-9]+-(?:light|dark)-[0-9a-f]{6}", text))
+    keep |= set(re.findall(r"switcheroo-(?:pointer|sounds)-[a-z0-9-]+", text))
     keep |= {in_mode(Choice(**d), mode).key for d in state["desktops"] if d
              for mode in (("light", "dark") if d["auto"] else (d["mode"],))}
-    for folder in ("color-schemes", "aurorae/themes", "plasma/desktoptheme", "switcheroo/wallpapers"):
+    keep |= {name(Choice(**d)) for d in state["desktops"] if d for name in (pointer_id, sounds_id)}
+    for folder in ("color-schemes", "aurorae/themes", "plasma/desktoptheme", "switcheroo/wallpapers", "sounds", POINTERS):
         for p in (DATA / folder).glob("switcheroo-*"):
             if p.name.split(".")[0] not in keep:
                 _remove(p)
@@ -313,6 +354,12 @@ def _restore(folder, say):
     if scheme:
         attempt("Colors", lambda: run("plasma-apply-colorscheme", scheme))
     attempt("Taskbar style", lambda: run("plasma-apply-desktoptheme", old("plasmarc", "Theme", "name") or "default"))
+    keys = info.get("keys") or {}
+    if keys:
+        attempt("Mouse pointer", lambda: change_pointer(keys["pointer"] or "breeze_cursors"))
+        for name in ("sounds", "lock_plugin", "lock_image", "lock_preview"):
+            if kread(*SINGLE_KEYS[name]) != keys[name]:
+                attempt("Sounds and lock screen", lambda: kwrite(*SINGLE_KEYS[name], keys[name]))
     for schema, key, value in info["gsettings"]:
         if value:
             attempt("App settings", lambda: run("gsettings", "set", schema, key, value))
@@ -380,6 +427,24 @@ def restore_original(say=lambda s: None):
 
 
 # --- Applying -------------------------------------------------------------------------------------
+
+# The number goes up when the drawings or sounds change, so KDE does not reuse cached ones.
+def pointer_id(choice):
+    return f"switcheroo-pointer-{choice.look}-{(choice.accent or BY_ID[choice.look].accent).lstrip('#')}-1"
+
+
+def sounds_id(choice):
+    return f"switcheroo-sounds-{choice.look}-1"
+
+
+def _once(folder, make):
+    """Make a theme folder unless it is there already. It appears only once it is complete."""
+    if not folder.exists():
+        work = folder.with_name(f".{folder.name}-new")
+        shutil.rmtree(work, ignore_errors=True)
+        make(work)
+        os.replace(work, folder)
+
 
 def generate_files(choice):
     """Write the theme files for a choice. Nothing on screen changes."""
@@ -485,14 +550,39 @@ def show(choice, options, include_panel, say=lambda s: None):
                       f"w.currentConfigGroup=['General'];w.writeConfig('dark',{json.dumps(dark)});w.reloadConfig()}})}})")
     step("Styling the taskbar", taskbar)
 
+    def picture():
+        from .art import save_wallpaper
+        path = DATA / f"switcheroo/wallpapers/{key}.png"
+        if not path.exists():
+            save_wallpaper(look.id, p, path)
+        return path
+
     if options["wallpaper"]:
-        def paper():
-            from .art import save_wallpaper
-            path = DATA / f"switcheroo/wallpapers/{key}.png"
-            if not path.exists():
-                save_wallpaper(look.id, p, path)
-            run("plasma-apply-wallpaperimage", path)
-        step("Setting the wallpaper", paper)
+        step("Setting the wallpaper", lambda: run("plasma-apply-wallpaperimage", picture()))
+
+    if options["lock"]:
+        def lock_screen():
+            url = picture().as_uri()
+            for name, value in (("lock_plugin", "org.kde.image"), ("lock_image", url), ("lock_preview", url)):
+                kwrite(*SINGLE_KEYS[name], value)
+        step("Setting the lock screen", lock_screen)
+
+    if options["pointer"]:
+        def pointer():
+            from .pointers import save_theme
+            name, accent = pointer_id(choice), choice.accent or look.accent
+            _once(POINTERS / name, lambda f: save_theme(look.id, accent, f, f"Switcheroo {look.name}"))
+            change_pointer(name)
+        step("Changing the mouse pointer", pointer)
+
+    if options["sounds"]:
+        def sounds():
+            from .chimes import save_theme
+            name = sounds_id(choice)
+            _once(DATA / "sounds" / name, lambda f: save_theme(look.id, f, f"Switcheroo {look.name}"))
+            if name != kread(*SINGLE_KEYS["sounds"]):
+                kwrite(*SINGLE_KEYS["sounds"], name)
+        step("Changing the sounds", sounds)
 
     if options["fonts"]:
         def fonts():

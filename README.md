@@ -7,8 +7,8 @@ Ubuntu or Pop!_OS, in light or dark, with your own accent color, shade and tint.
 
 You need KDE Plasma 6 on a Debian or Ubuntu based system, such as Kubuntu.
 
-1. Download `switcheroo_1.2.0_all.deb`.
-2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.2.0_all.deb` in the
+1. Download `switcheroo_1.3.0_all.deb`.
+2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.3.0_all.deb` in the
    folder you downloaded it to.
 3. Open Switcheroo from the app menu, pick a look and press Apply look.
 
@@ -25,6 +25,15 @@ from the zone's main city. Nothing is looked up online.
 
 Each desktop can be Light, Dark or Auto, and the times are shared. If you pick other colors in KDE's System Settings,
 Switcheroo leaves them alone until you apply a look or move to a desktop with a different look.
+
+## Pointer, sounds and lock screen
+
+Each look also has its own mouse pointer, system sounds and lock screen picture. All three are drawn or made by
+Switcheroo, so they are in the style of each system, not copies. Untick any of them under Also change to keep yours.
+
+- If you have turned system sounds off in KDE, they stay off.
+- Only the lock screen's picture changes. Its layout, password and timeout are never touched.
+- The login screen, which you see before logging in, is not changed.
 
 ## Saved looks
 
@@ -56,7 +65,8 @@ window borders and the taskbar. `engine.py` saves a snapshot before every change
 `panel.js` arranges the taskbar: your own panel keeps the tray, clock and other widgets, and the launcher and pinned
 apps move to a separate dock for the macOS, iPad, Pixel, Ubuntu and Pop!_OS looks. `drawer/` is the app drawer,
 a Plasma widget with one layout per look; it takes the place of your launcher unless "App drawer" is unticked. `watch.py` runs only while Desktop 2 has its own look
-or a look is on Auto, and `daylight.py` decides when it is dark. Snapshots are in `~/.local/share/switcheroo/snapshots`;
+or a look is on Auto, and `daylight.py` decides when it is dark. `pointers.py` draws the mouse pointers and `chimes.py` makes the sounds.
+Snapshots are in `~/.local/share/switcheroo/snapshots`;
 the first one is never deleted.
 
 ## Limits
@@ -68,7 +78,7 @@ the first one is never deleted.
 - It uses fonts and icon themes that are already installed, and falls back to the closest one.
   The package brings matching ones for Pixel, Ubuntu and Pop!_OS. There are no packaged Windows or Apple icons, so those
   looks use KDE's icons unless you add a set such as Fluent or WhiteSur yourself.
-- No system logos or original wallpapers are included. The wallpapers are drawn by the app.
+- No system logos, original wallpapers, pointers or sounds are included. The app makes its own.
 
 ## Tests
 

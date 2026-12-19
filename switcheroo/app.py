@@ -329,16 +329,17 @@ class Window(QWidget):
         self.tint.valueChanged.connect(lambda v: self.change(tint=v))
 
         self.options = {}
-        option_box = QVBoxLayout()
-        option_box.setSpacing(6)
-        for key, text in (("wallpaper", "Wallpaper"), ("fonts", "Font"), ("icons", "Icons"),
-                          ("panel", "Taskbar position and size"), ("drawer", "App drawer")):
+        option_box = QGridLayout()
+        option_box.setVerticalSpacing(6)
+        for i, (key, text) in enumerate((("wallpaper", "Wallpaper"), ("lock", "Lock screen"), ("fonts", "Font"),
+                                         ("icons", "Icons"), ("pointer", "Mouse pointer"), ("sounds", "Sounds"),
+                                         ("panel", "Taskbar position and size"), ("drawer", "App drawer"))):
             c = QCheckBox(text)
             c.setChecked(self.state["options"][key])
             c.toggled.connect(lambda on, k=key: self.change_option(k, on))
             c.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)   # never squashed
             self.options[key] = c
-            option_box.addWidget(c)
+            option_box.addWidget(c, i // 2 if i < 6 else i - 3, i % 2 if i < 6 else 0, 1, 1 if i < 6 else 2)
 
         self.dock = self._slider(DOCK_MIN, DOCK_MAX, "Dock thickness", "thinner to thicker")
         self.dock.setValue(self.state["options"]["dock"])

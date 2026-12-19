@@ -2,21 +2,26 @@
 import itertools
 import json
 import os
+import struct
 import sys
 import tempfile
 import unittest
+import wave
 from unittest import mock
 import xml.dom.minidom
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6.QtGui import QGuiApplication   # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 TMP = tempfile.TemporaryDirectory()   # never the real home
 os.environ["XDG_CONFIG_HOME"], os.environ["XDG_DATA_HOME"] = TMP.name + "/config", TMP.name + "/data"
 
-from switcheroo import daylight, engine, generate, saved   # noqa: E402
+from switcheroo import chimes, daylight, engine, generate, pointers, saved   # noqa: E402
 from switcheroo.color import contrast, from_oklab, oklab, rgb   # noqa: E402
 from switcheroo.looks import LOOKS, Choice, dock_height, palette   # noqa: E402
 
@@ -164,6 +169,37 @@ class Files(unittest.TestCase):
         self.assertRaises(engine.SwitcherooError, saved.import_from, bad)
         self.assertRaises(engine.SwitcherooError, saved.import_from, folder / "missing")
         self.assertEqual(len(saved.load()), 2)
+
+    def test_pointers(self):
+        app = QGuiApplication.instance() or QGuiApplication(["test"])
+        self.assertEqual(set(pointers.STYLES), {look.id for look in LOOKS})
+        every = [n for names in pointers.ALIASES.values() for n in names.split()]
+        self.assertEqual(len(every), len(set(every)))
+        for look in LOOKS:
+            artist = pointers.Artist(look.id, look.accent)
+            for name in pointers.NAMES:
+                img, (x, y) = pointers.picture(artist, name, 48, .5)
+                self.assertTrue(0 <= x < img.width() and 0 <= y < img.height())
+                edge = [img.pixelColor(i, j).alpha() for k in range(img.width())
+                        for i, j in ((k, 0), (0, k), (k, img.height() - 1), (img.width() - 1, k))]
+                self.assertEqual(max(edge), 0, f"{look.id} {name} is cut off")
+        data = pointers.xcursor(pointers.Artist("win11", "#0078d4"), "default")
+        self.assertEqual(data[:4], b"Xcur")
+        kind, size, at = struct.unpack_from("<3I", data, 16)
+        self.assertEqual(struct.unpack_from("<4I", data, at), (36, 0xFFFD0002, size, 1))
+        del app
+
+    def test_sounds(self):
+        self.assertEqual(set(chimes.VOICES), {look.id for look in LOOKS})
+        self.assertTrue(set(chimes.ALIASES.values()) <= set(chimes.EVENTS))
+        for look in LOOKS:
+            data = chimes.samples(look.id, "dialog-error")
+            self.assertTrue(.1 < max(map(abs, data)) <= .51)
+            self.assertLess(abs(data[0]) + abs(data[-1]), .01)   # no clicks
+        folder = Path(TMP.name) / "sounds"
+        chimes.save_theme("macos", folder, "Test")
+        with wave.open(str(folder / "stereo/bell-window-system.wav")) as f:
+            self.assertEqual((f.getframerate(), f.getsampwidth()), (44100, 2))
 
     def test_wrong_desktop_is_explained(self):
         def check(**env):
