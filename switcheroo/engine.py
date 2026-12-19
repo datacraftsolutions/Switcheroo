@@ -1,0 +1,509 @@
+"""Applies a look, and puts everything back."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+from . import generate
+from .looks import BAR_HEIGHT, BY_ID, DOCK_MAX, DOCK_MIN, Choice, dock_height, palette
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+STATE = CONFIG / "switcheroo/state.json"
+SNAPSHOTS = DATA / "switcheroo/snapshots"
+AUTOSTART = CONFIG / "autostart/switcheroo-watch.desktop"
+KEEP_SNAPSHOTS = 20
+PROJECT = Path(__file__).resolve().parent.parent
+
+# Everything an apply can change.
+CONFIG_FILES = [
+    "kdeglobals", "kwinrc", "plasmarc", "plasmashellrc", "plasma-org.kde.plasma.desktop-appletsrc",
+    "gtk-3.0/gtk.css", "gtk-3.0/colors.css", "gtk-3.0/settings.ini",
+    "gtk-3.0/assets", "gtk-3.0/window_decorations.css", "gtk-4.0/window_decorations.css", "Trolltech.conf",
+    "gtk-4.0/gtk.css", "gtk-4.0/gtk-dark.css", "gtk-4.0/colors.css", "gtk-4.0/settings.ini", "gtk-4.0/assets",
+    "gtkrc", "gtkrc-2.0", "xsettingsd/xsettingsd.conf", "switcheroo/state.json", "autostart/switcheroo-watch.desktop",
+]
+APPLETS = "plasma-org.kde.plasma.desktop-appletsrc"
+GSETTINGS = [("org.gnome.desktop.interface", k) for k in
+             ("color-scheme", "gtk-theme", "icon-theme", "font-name", "document-font-name")]
+DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, panel=True, dock=100)   # dock is a percentage
+
+
+class SwitcherooError(Exception):
+    pass
+
+
+# --- Small helpers --------------------------------------------------------------------------------
+
+def run(*cmd, check=True, timeout=30):
+    try:
+        r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        raise SwitcherooError(f"{cmd[0]} is not installed")
+    except subprocess.TimeoutExpired:
+        raise SwitcherooError(f"{Path(str(cmd[0])).name} took too long")
+    if check and r.returncode:
+        detail = (r.stderr.strip() or r.stdout.strip() or "no details").splitlines()[-1]
+        raise SwitcherooError(f"{Path(str(cmd[0])).name} failed: {detail}")
+    return r.stdout
+
+
+def libexec(name):
+    for base in (*Path("/usr/lib").glob("*/libexec"), Path("/usr/libexec"), Path("/usr/lib")):
+        if (base / name).is_file():
+            return base / name
+    raise SwitcherooError(f"{name} is not installed")
+
+
+def write(path, text):
+    """Replace a file. A symlink is replaced too, so a theme it points into is never edited."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".switcheroo-tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
+def kread(file, group, key):
+    return run("kreadconfig6", "--file", file, "--group", group, "--key", key, check=False).strip()
+
+
+def kwrite(file, group, key, value):
+    run("kwriteconfig6", "--notify", "--file", file, "--group", group, "--key", key, value)
+
+
+def notify_apps(kind):
+    """Tell running KDE apps: 0 colors, 2 style."""
+    run("busctl", "--user", "emit", "/KGlobalSettings", "org.kde.KGlobalSettings", "notifyChange",
+        "ii", kind, 0, check=False)
+
+
+def notify_fonts():
+    run("busctl", "--user", "emit", "/KDEPlatformTheme", "org.kde.KDEPlatformTheme", "refreshFonts", check=False)
+
+
+def change_icons(name):
+    """Call this before changing colors: open apps redraw their icons when the colors change."""
+    run(libexec("plasma-changeicons"), name)
+
+
+def kwin_reload():
+    run("busctl", "--user", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure", check=False)
+
+
+def plasma_script(js):
+    out = run("busctl", "--user", "--json=short", "call", "org.kde.plasmashell", "/PlasmaShell",
+              "org.kde.PlasmaShell", "evaluateScript", "s", js)
+    return json.loads(out)["data"][0] if out.strip() else ""
+
+
+def installed_font(names):
+    have = {f.strip().lower() for line in run("fc-list", ":", "family").splitlines() for f in line.split(",")}
+    return next((n for n in names if n.lower() in have), None)
+
+
+def installed_icons(names):
+    bases = [HOME / ".icons", DATA / "icons", HOME / ".local/share/icons", Path("/usr/share/icons")]
+    return next((n for n in names for b in bases if (b / n / "index.theme").is_file()), None)
+
+
+# --- Saved choices --------------------------------------------------------------------------------
+
+def load_state():
+    state = {"desktops": [asdict(Choice()), None], "options": dict(DEFAULT_OPTIONS)}
+    try:
+        saved = json.loads(STATE.read_text())
+        one, two = saved["desktops"]
+        state["desktops"] = [asdict(Choice(**one)), asdict(Choice(**two)) if two else None]
+        for k, v in saved["options"].items():
+            if k == "dock":
+                state["options"][k] = max(DOCK_MIN, min(DOCK_MAX, int(v)))
+            elif k in DEFAULT_OPTIONS:
+                state["options"][k] = bool(v)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return state
+
+
+def save_state(state):
+    write(STATE, json.dumps(state, indent=2))
+
+
+# --- Virtual desktops -----------------------------------------------------------------------------
+
+def _kwin_desktops(prop):
+    out = run("busctl", "--user", "--json=short", "get-property", "org.kde.KWin", "/VirtualDesktopManager",
+              "org.kde.KWin.VirtualDesktopManager", prop)
+    return json.loads(out)["data"]
+
+
+def current_desktop():
+    """0 for the first virtual desktop, 1 for the second, and so on."""
+    try:
+        ids = [d[1] for d in sorted(_kwin_desktops("desktops"))]
+        return ids.index(_kwin_desktops("current"))
+    except (SwitcherooError, ValueError, KeyError):
+        return 0
+
+
+def ensure_second_desktop():
+    if len(_kwin_desktops("desktops")) < 2:
+        run("busctl", "--user", "call", "org.kde.KWin", "/VirtualDesktopManager",
+            "org.kde.KWin.VirtualDesktopManager", "createDesktop", "us", 1, "Desktop 2")
+
+
+def choice_for(state, index):
+    second = state["desktops"][1]
+    return Choice(**(second if index == 1 and second else state["desktops"][0]))
+
+
+# --- Snapshots ------------------------------------------------------------------------------------
+
+def _app_overrides():
+    """Apps that were told to ignore the system colors, as names of files in the config folder."""
+    found = []
+    for f in CONFIG.glob("*rc"):
+        if f.is_file() and f.stat().st_size < 2_000_000:
+            m = re.search(r"^\[UiSettings\]\n(?:(?!\[).*\n)*?ColorScheme=(.+)$", f.read_text(errors="ignore"), re.M)
+            if m:
+                found.append(f.name)
+    return sorted(found)
+
+
+def _copy(src, dst):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.is_dir() and not src.is_symlink():
+        shutil.copytree(src, dst, symlinks=True)
+    else:
+        shutil.copy2(src, dst, follow_symlinks=False)
+
+
+def _remove(path):
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+PANEL_KEYS = ("location", "height", "floating", "alignment", "lengthMode", "hiding", "offset")
+
+
+def live_panels():
+    """Plasma writes panel changes to disk late, so ask it directly."""
+    js = ("print(JSON.stringify(panels().map(function(p){var o={id:p.id};%s.forEach(function(k){o[k]=p[k]});"
+          "return o})))" % json.dumps(PANEL_KEYS))
+    try:
+        return json.loads(plasma_script(js) or "[]")
+    except (SwitcherooError, ValueError):
+        return []
+
+
+def restore_panels(saved):
+    js = ("var saved=%s;panels().forEach(function(p){saved.forEach(function(o){if(o.id===p.id)"
+          "%s.forEach(function(k){if(p[k]!==o[k])p[k]=o[k]})})})" % (json.dumps(saved), json.dumps(PANEL_KEYS)))
+    for _ in range(20):   # Plasma needs a moment after starting
+        try:
+            plasma_script(js)
+            return
+        except SwitcherooError:
+            time.sleep(0.5)
+    raise SwitcherooError("Plasma did not answer")
+
+
+def take_snapshot(reason):
+    files = CONFIG_FILES + _app_overrides()
+    folder = SNAPSHOTS / time.strftime("%Y%m%d-%H%M%S")
+    while folder.exists():
+        folder = folder.with_name(folder.name + "x")
+    work = folder.with_name("." + folder.name)
+    shutil.rmtree(work, ignore_errors=True)
+    present = []
+    for name in files:
+        src = CONFIG / name
+        if src.exists() or src.is_symlink():
+            _copy(src, work / "config" / name)
+            present.append(name)
+    settings = [[s, k, run("gsettings", "get", s, k, check=False).strip()] for s, k in GSETTINGS]
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "snapshot.json").write_text(json.dumps(
+        {"reason": reason, "files": files, "present": present, "gsettings": settings,
+         "panels": live_panels()}, indent=2))
+    os.replace(work, folder)   # appears only once it is complete
+    _tidy()
+    return folder
+
+
+def snapshots():
+    return sorted(p.parent for p in SNAPSHOTS.glob("[0-9]*/snapshot.json"))
+
+
+def _tidy():
+    """Drop old snapshots, but always keep the first: it is the desktop from before Switcheroo."""
+    for old in snapshots()[1:-KEEP_SNAPSHOTS]:
+        shutil.rmtree(old)
+
+
+def clean_generated(state):
+    """Remove generated themes that no saved choice or snapshot uses."""
+    text = " ".join((s / "config" / f).read_text(errors="ignore") for s in snapshots()
+                    for f in ("kdeglobals", "plasmarc", "kwinrc", APPLETS) if (s / "config" / f).is_file())
+    keep = set(re.findall(r"switcheroo-[a-z0-9]+-(?:light|dark)-[0-9a-f]{6}", text))
+    keep |= {Choice(**d).key for d in state["desktops"] if d}
+    for folder in ("color-schemes", "aurorae/themes", "plasma/desktoptheme", "switcheroo/wallpapers"):
+        for p in (DATA / folder).glob("switcheroo-*"):
+            if p.name.split(".")[0] not in keep:
+                _remove(p)
+
+
+def restore(folder, say=lambda s: None):
+    """Put back a snapshot. Live tools run first, then the exact files."""
+    info = json.loads((folder / "snapshot.json").read_text())
+    saved = folder / "config"
+    problems = []
+
+    def attempt(what, fn):
+        try:
+            fn()
+        except SwitcherooError as e:
+            problems.append(f"{what}: {e}")
+
+    def old(file, group, key):
+        return kread(saved / file, group, key) if (saved / file).is_file() else ""
+
+    say("Putting colors back")
+    # A desktop on the default icons has no icon setting saved, so look up what the default is.
+    icons = (old("kdeglobals", "Icons", "Theme")
+             or kread(CONFIG / "kdedefaults/kdeglobals", "Icons", "Theme") or "breeze")
+    attempt("Icons", lambda: change_icons(icons))
+    scheme = old("kdeglobals", "General", "ColorScheme")
+    if scheme:
+        attempt("Colors", lambda: run("plasma-apply-colorscheme", scheme))
+    attempt("Taskbar style", lambda: run("plasma-apply-desktoptheme", old("plasmarc", "Theme", "name") or "default"))
+    for schema, key, value in info["gsettings"]:
+        if value:
+            attempt("App settings", lambda: run("gsettings", "set", schema, key, value))
+            if key == "gtk-theme":
+                run("busctl", "--user", "call", "org.kde.GtkConfig", "/GtkConfig", "org.kde.GtkConfig",
+                    "setGtkTheme", "s", value.strip("'"), check=False)
+    time.sleep(2)   # KDE rewrites the GTK files in the background after these calls
+
+    say("Putting files and taskbar back")
+    old_panel = saved / APPLETS
+    same = info["panels"] == live_panels() and old_panel.is_file() and (CONFIG / APPLETS).is_file() and \
+        old_panel.read_bytes() == (CONFIG / APPLETS).read_bytes()
+    restart = None if same else _stop_plasma()
+    try:
+        for name in info["files"]:
+            target = CONFIG / name
+            if target.exists() or target.is_symlink():
+                _remove(target)
+            if name in info["present"]:
+                _copy(saved / name, target)
+    finally:
+        if restart:
+            restart()
+    if restart and info["panels"]:
+        time.sleep(2)
+        attempt("Taskbar", lambda: restore_panels(info["panels"]))
+    notify_apps(2)
+    notify_fonts()
+    notify_apps(0)
+    kwin_reload()
+    sync_watcher(load_state())
+    return problems
+
+
+def _stop_plasma():
+    """Plasma saves its layout when it quits, so it has to be stopped before the file is replaced."""
+    unit = "plasma-plasmashell.service"
+    managed = subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit],
+                             capture_output=True).returncode == 0
+    if managed:
+        run("systemctl", "--user", "stop", unit)
+        return lambda: run("systemctl", "--user", "start", unit)
+    run("kquitapp6", "plasmashell", check=False)
+    time.sleep(2)
+    return lambda: subprocess.Popen(["plasmashell"], start_new_session=True,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def undo(say=lambda s: None):
+    last = snapshots()
+    if not last:
+        raise SwitcherooError("There is nothing to undo yet")
+    problems = restore(last[-1], say)
+    if len(last) > 1:   # the first snapshot always stays
+        shutil.rmtree(last[-1])
+    return problems
+
+
+def restore_original(say=lambda s: None):
+    first = snapshots()
+    if not first:
+        raise SwitcherooError("Switcheroo has not changed this desktop yet")
+    take_snapshot("Before going back to the original desktop")
+    return restore(first[0], say)
+
+
+# --- Applying -------------------------------------------------------------------------------------
+
+def generate_files(choice):
+    """Write the theme files for a choice. Nothing on screen changes."""
+    look, p, key = BY_ID[choice.look], palette(choice), choice.key
+    label = f"Switcheroo {look.name} {choice.mode}"
+    write(DATA / f"color-schemes/{key}.colors", generate.color_scheme(p, key, label))
+    frame = DATA / "aurorae/themes" / key
+    write(frame / "decoration.svg", generate.decoration_svg(look, p))
+    for kind in ("close", "minimize", "maximize", "restore"):
+        write(frame / f"{kind}.svg", generate.button_svg(look, p, kind))
+    write(frame / f"{key}rc", generate.aurorae_rc(look, p))
+    write(frame / "metadata.desktop", f"[Desktop Entry]\nName={label}\nX-KDE-PluginInfo-Name={key}\n")
+    theme = DATA / "plasma/desktoptheme" / key
+    write(theme / "colors", generate.color_scheme(p, key, label, panel=True))
+    write(theme / "metadata.json", json.dumps({
+        "KPlugin": {"Id": key, "Name": label, "Version": "1.0", "License": "MIT"}, "X-Plasma-API": "5.0"}))
+    return p
+
+
+def panel_script(spec):
+    """Rearrange the taskbar. See panel.js."""
+    return f"var spec = {json.dumps(dict(spec, barHeight=BAR_HEIGHT))};\n" + Path(__file__).with_name("panel.js").read_text()
+
+
+def arrange_panel(look, dock):
+    spec = dict(look.panel, height=dock_height(look, dock))
+    here = Path(__file__)
+    plasma_script(panel_script(spec))
+    script, settled = here.with_name("order.js").read_text(), 0
+    for _ in range(16):
+        time.sleep(0.4)
+        settled = settled + 1 if plasma_script(script).strip() == "ok" else 0
+        if settled == 2:   # still right after a second look
+            for expand in ("false", "true"):
+                plasma_script(f"var expand = {expand};\n" + here.with_name("center.js").read_text())
+                time.sleep(0.3)
+            return
+    raise SwitcherooError("Plasma kept moving the widgets. Apply the look again")
+
+
+def show(choice, options, include_panel, say=lambda s: None):
+    """Put one choice on screen. Returns a list of things that did not work."""
+    look, key, dark = BY_ID[choice.look], choice.key, choice.mode == "dark"
+    problems = []
+
+    def step(what, fn):
+        say(what)
+        try:
+            fn()
+        except (SwitcherooError, OSError, ValueError) as e:
+            problems.append(f"{what}: {e}")
+
+    p = generate_files(choice)
+
+    if options["icons"]:
+        def icons():
+            name = installed_icons(look.icons_dark if dark else look.icons_light)
+            if name and name != kread("kdeglobals", "Icons", "Theme"):
+                change_icons(name)
+        step("Changing icons", icons)
+
+    def colors():
+        # Per-app overrides would leave those apps in their old colors.
+        for name in _app_overrides():
+            run("kwriteconfig6", "--file", name, "--group", "UiSettings", "--key", "ColorScheme", "--delete", "")
+        # Fixed-color styles such as Kvantum ignore the color scheme. Breeze follows it.
+        if kread("kdeglobals", "KDE", "widgetStyle").lower() != "breeze":
+            kwrite("kdeglobals", "KDE", "widgetStyle", "Breeze")
+            notify_apps(2)
+        run("plasma-apply-colorscheme", key)
+    step("Coloring apps", colors)
+
+    def frames():
+        for k, v in (("library", "org.kde.kwin.aurorae.v2"), ("theme", f"__aurorae__svg__{key}"),
+                     ("ButtonsOnLeft", look.left), ("ButtonsOnRight", look.right),
+                     ("BorderSizeAuto", "false"), ("BorderSize", "Normal" if look.id == "winxp" else "None")):
+            kwrite("kwinrc", "org.kde.kdecoration2", k, v)
+        kwin_reload()
+    step("Drawing window borders", frames)
+
+    step("Styling the taskbar", lambda: run("plasma-apply-desktoptheme", key))
+
+    if options["wallpaper"]:
+        def paper():
+            from .art import save_wallpaper
+            path = DATA / f"switcheroo/wallpapers/{key}.png"
+            if not path.exists():
+                save_wallpaper(look.id, p, path)
+            run("plasma-apply-wallpaperimage", path)
+        step("Setting the wallpaper", paper)
+
+    if options["fonts"]:
+        def fonts():
+            name = installed_font(look.fonts)
+            if not name:
+                return
+            size = (kread("kdeglobals", "General", "font").split(",") + ["", "10"])[1] or "10"
+            for k in ("font", "menuFont", "toolBarFont"):
+                kwrite("kdeglobals", "General", k, f"{name},{size},-1,5,400,0,0,0,0,0,0,0,0,0,0,1")
+            notify_fonts()
+        step("Changing the font", fonts)
+
+    if include_panel and options["panel"]:
+        step("Arranging the taskbar", lambda: arrange_panel(look, options["dock"]))
+
+    def gtk():
+        run("busctl", "--user", "call", "org.kde.GtkConfig", "/GtkConfig", "org.kde.GtkConfig",
+            "setGtkTheme", "s", "Breeze")
+        run("gsettings", "set", "org.gnome.desktop.interface", "color-scheme",
+            "prefer-dark" if dark else "default")
+        time.sleep(0.8)   # KDE writes its own GTK files first
+        css = generate.gtk4_css(p)
+        for name in ("gtk.css", "gtk-dark.css"):
+            write(CONFIG / "gtk-4.0" / name, css)
+    step("Coloring GNOME and GTK apps", gtk)
+    return problems
+
+
+def apply(state, say=lambda s: None):
+    """Save the current desktop, then apply the user's choices."""
+    for tool in ("plasma-apply-colorscheme", "kwriteconfig6", "busctl"):
+        if not shutil.which(tool):
+            raise SwitcherooError(f"Switcheroo needs KDE Plasma 6, and {tool} is missing")
+    say("Saving your current desktop")
+    take_snapshot("Before " + BY_ID[state["desktops"][0]["look"]].name)
+    save_state(state)
+    if state["desktops"][1]:
+        ensure_second_desktop()
+    index = current_desktop()
+    # The taskbar's position always follows the first desktop, so it does not jump around.
+    problems = show(choice_for(state, index), dict(state["options"], panel=False), False, say)
+    if state["options"]["panel"]:
+        say("Arranging the taskbar")
+        try:
+            arrange_panel(BY_ID[state["desktops"][0]["look"]], state["options"]["dock"])
+        except SwitcherooError as e:
+            problems.append(f"Arranging the taskbar: {e}")
+    if state["desktops"][1]:   # prepare the other look now, so switching is quick
+        other = choice_for(state, 0 if index == 1 else 1)
+        p = generate_files(other)
+        if state["options"]["wallpaper"]:
+            from .art import save_wallpaper
+            save_wallpaper(other.look, p, DATA / f"switcheroo/wallpapers/{other.key}.png")
+    clean_generated(state)
+    sync_watcher(state)
+    return problems
+
+
+def sync_watcher(state):
+    """The watcher runs only while Desktop 2 has its own look. It stops by itself otherwise."""
+    if not state["desktops"][1]:
+        AUTOSTART.unlink(missing_ok=True)
+        return
+    write(AUTOSTART, "[Desktop Entry]\nType=Application\nName=Switcheroo desktop switcher\n"
+                     f'Exec="{PROJECT / "switcheroo.sh"}" watch\nOnlyShowIn=KDE;\nNoDisplay=true\n')
+    subprocess.Popen([str(PROJECT / "switcheroo.sh"), "watch"], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

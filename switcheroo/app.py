@@ -1,0 +1,479 @@
+"""The Switcheroo window."""
+import sys
+from dataclasses import asdict
+
+from PyQt6.QtCore import QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
+from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QGridLayout,
+                             QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QSizePolicy, QSlider,
+                             QToolButton, QVBoxLayout, QWidget)
+
+from . import engine
+from .art import paint_desktop
+from .color import mix
+from .looks import BY_ID, DOCK_MAX, DOCK_MIN, LOOKS, Choice, palette
+
+ACCENTS = (("Blue", "#1f6fd6"), ("Teal", "#0f8b8d"), ("Green", "#3f8f3a"), ("Olive", "#8a8a2c"),
+           ("Orange", "#e0662a"), ("Red", "#c9353f"), ("Pink", "#cf4a8b"), ("Purple", "#7a55c7"))
+
+
+class Preview(QWidget):
+    """The large picture of the desktop."""
+
+    def __init__(self):
+        super().__init__()
+        self.choice, self.pal, self.wallpaper, self.dock, self.cache = Choice(), palette(Choice()), True, 100, None
+        self.setMinimumSize(480, 300)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def show_choice(self, choice, pal, wallpaper, dock):
+        self.choice, self.pal, self.wallpaper, self.dock, self.cache = choice, pal, wallpaper, dock, None
+        look = BY_ID[choice.look]
+        self.setAccessibleName(f"Preview of {look.name}, {choice.mode}")
+        self.update()
+
+    def resizeEvent(self, _):
+        self.cache = None
+
+    def paintEvent(self, _):
+        if self.cache is None:
+            ratio = self.devicePixelRatioF()
+            self.cache = QPixmap(self.size() * ratio)
+            self.cache.setDevicePixelRatio(ratio)
+            self.cache.fill(Qt.GlobalColor.transparent)
+            p = QPainter(self.cache)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            w = min(self.width(), self.height() * 1.6)
+            h = w / 1.6
+            r = QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h)
+            clip = QPainterPath()
+            clip.addRoundedRect(r, 10, 10)
+            p.setClipPath(clip)
+            look = BY_ID[self.choice.look]
+            name = engine.installed_font(look.fonts)
+            if name:
+                p.setFont(QFont(name))
+            paint_desktop(p, r, look, self.pal, look.name, self.wallpaper, self.dock)
+            p.end()
+        QPainter(self).drawPixmap(0, 0, self.cache)
+
+
+class LookButton(QAbstractButton):
+    def __init__(self, look):
+        super().__init__()
+        self.look, self.mode, self.ink, self.ring, self.cache = look, "light", "#000000", "#000000", None
+        self.setCheckable(True)
+        self.setText(look.name)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self):
+        return QSize(132, 106)
+
+    def restyle(self, mode, ink, ring):
+        if mode != self.mode:
+            self.cache = None
+        self.mode, self.ink, self.ring = mode, ink, ring
+        self.update()
+
+    def resizeEvent(self, _):
+        self.cache = None
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(4, 4, self.width() - 8, self.height() - 30)
+        if self.cache is None:
+            ratio = self.devicePixelRatioF()
+            self.cache = QPixmap(self.size() * ratio)
+            self.cache.setDevicePixelRatio(ratio)
+            self.cache.fill(Qt.GlobalColor.transparent)
+            q = QPainter(self.cache)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            clip = QPainterPath()
+            clip.addRoundedRect(box, 6, 6)
+            q.setClipPath(clip)
+            paint_desktop(q, box, self.look, palette(Choice(self.look.id, self.mode)), "")
+            q.end()
+        p.drawPixmap(0, 0, self.cache)
+        if self.isChecked() or self.hasFocus() or self.underMouse():
+            c = QColor(self.ring)
+            if not self.isChecked():
+                c.setAlphaF(.5)
+            p.setPen(QPen(c, 2.5, Qt.PenStyle.DashLine if self.hasFocus() and not self.isChecked() else Qt.PenStyle.SolidLine))
+            p.drawRoundedRect(box.adjusted(-2, -2, 2, 2), 8, 8)
+        f = p.font()
+        f.setWeight(QFont.Weight.DemiBold if self.isChecked() else QFont.Weight.Normal)
+        p.setFont(f)
+        p.setPen(QColor(self.ink))
+        p.drawText(QRectF(0, box.bottom() + 4, self.width(), 22), Qt.AlignmentFlag.AlignCenter, self.look.name)
+
+    def enterEvent(self, _):
+        self.update()
+
+    def leaveEvent(self, _):
+        self.update()
+
+
+class Swatch(QAbstractButton):
+    def __init__(self, name, color):
+        super().__init__()
+        self.color, self.ring = color, "#000000"
+        self.setCheckable(True)
+        self.setFixedSize(30, 30)
+        self.setToolTip(name)
+        self.setAccessibleName(name)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(self.color))
+        p.drawEllipse(QRectF(5, 5, 20, 20))
+        if self.isChecked() or self.hasFocus():
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(self.ring), 2, Qt.PenStyle.SolidLine if self.isChecked() else Qt.PenStyle.DotLine))
+            p.drawEllipse(QRectF(2, 2, 26, 26))
+
+
+class Worker(QThread):
+    progress = pyqtSignal(str)
+    finished_with = pyqtSignal(list, str)
+
+    def __init__(self, job):
+        super().__init__()
+        self.job = job
+
+    def run(self):
+        try:
+            self.finished_with.emit(self.job(self.progress.emit) or [], "")
+        except Exception as e:   # shown to the user
+            self.finished_with.emit([], str(e) or type(e).__name__)
+
+
+class Window(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Switcheroo")
+        self.state, self.tab, self.worker, self.loading = engine.load_state(), 0, None, False
+        self.resize(1120, 740)
+
+        # Left: which desktop, the preview, the looks
+        self.tabs = QButtonGroup(self)
+        tab_row = QHBoxLayout()
+        tab_row.setSpacing(4)
+        for i, name in enumerate(("Desktop 1", "Desktop 2")):
+            b = QPushButton(name, checkable=True, objectName="tab")
+            self.tabs.addButton(b, i)
+            tab_row.addWidget(b)
+        self.tabs.button(0).setChecked(True)
+        self.tabs.idClicked.connect(self.change_tab)
+        self.second = QCheckBox("Give Desktop 2 its own look")
+        self.second.toggled.connect(self.toggle_second)
+        tab_row.addSpacing(12)
+        tab_row.addWidget(self.second)
+        tab_row.addStretch()
+
+        self.preview = Preview()
+        self.looks, grid = QButtonGroup(self), QGridLayout()
+        grid.setSpacing(6)
+        for i, look in enumerate(LOOKS):
+            b = LookButton(look)
+            self.looks.addButton(b, i)
+            grid.addWidget(b, i // 4, i % 4)
+        self.looks.idClicked.connect(self.pick_look)
+
+        left = QVBoxLayout()
+        left.setSpacing(12)
+        left.addLayout(tab_row)
+        left.addWidget(self.preview, 1)
+        left.addLayout(grid)
+
+        # Right: adjustments
+        self.modes, mode_row = QButtonGroup(self), QHBoxLayout()
+        mode_row.setSpacing(4)
+        for i, name in enumerate(("Light", "Dark")):
+            b = QPushButton(name, checkable=True, objectName="mode")
+            self.modes.addButton(b, i)
+            mode_row.addWidget(b)
+        self.modes.idClicked.connect(lambda i: self.change(mode=("light", "dark")[i]))
+
+        self.swatches, colors = QButtonGroup(self), QGridLayout()
+        colors.setSpacing(4)
+        self.own = Swatch("The look's own color", "#000000")
+        self.custom = Swatch("Custom color", "#888888")
+        for i, b in enumerate([self.own, *(Swatch(n, c) for n, c in ACCENTS)]):
+            self.swatches.addButton(b, i)
+            colors.addWidget(b, i // 5, i % 5)
+        self.swatches.addButton(self.custom, 99)
+        colors.addWidget(self.custom, 1, 4)
+        self.swatches.idClicked.connect(self.pick_accent)
+        choose = QPushButton("Choose a color")
+        choose.clicked.connect(self.custom_accent)
+
+        self.shade = self._slider(-100, 100, "Shade", "darker to lighter")
+        self.shade.valueChanged.connect(lambda v: self.change(shade=v))
+        self.tint = self._slider(0, 100, "Tint", "neutral to tinted")
+        self.tint.valueChanged.connect(lambda v: self.change(tint=v))
+
+        self.options = {}
+        option_box = QVBoxLayout()
+        option_box.setSpacing(6)
+        for key, text in (("wallpaper", "Wallpaper"), ("fonts", "Font"), ("icons", "Icons"),
+                          ("panel", "Taskbar position and size")):
+            c = QCheckBox(text)
+            c.setChecked(self.state["options"][key])
+            c.toggled.connect(lambda on, k=key: self.change_option(k, on))
+            self.options[key] = c
+            option_box.addWidget(c)
+
+        self.dock = self._slider(DOCK_MIN, DOCK_MAX, "Dock thickness", "thinner to thicker")
+        self.dock.setValue(self.state["options"]["dock"])
+        self.dock.valueChanged.connect(lambda v: self.change_option("dock", v))
+
+        self.status = QLabel(wordWrap=True, objectName="note")
+        self.status.setMinimumHeight(54)
+        self.status.setAlignment(Qt.AlignmentFlag.AlignBottom)
+        self.go = QPushButton("Apply look", objectName="primary")
+        self.go.clicked.connect(self.apply)
+        self.back = QPushButton("Undo last change")
+        self.back.clicked.connect(lambda: self.start(engine.undo, "Undone. Reopen any app that still looks different."))
+        self.more = QToolButton(text="More", popupMode=QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.more)
+        menu.addAction("Restore my original desktop", self.original)
+        self.more.setMenu(menu)
+
+        right = QVBoxLayout()
+        right.setSpacing(8)
+        right.addLayout(mode_row)
+        for title, item in (("Accent color", colors), (None, choose),
+                            ("Shade", self._ends(self.shade, "Darker", "Lighter")),
+                            ("Tint", self._ends(self.tint, "Neutral", "Tinted")),
+                            ("Also change", option_box),
+                            ("Dock thickness", self._ends(self.dock, "Thinner", "Thicker"))):
+            if title:
+                right.addSpacing(10)
+                right.addWidget(QLabel(title, objectName="heading"))
+            right.addWidget(item) if isinstance(item, QWidget) else right.addLayout(item)
+        right.addStretch()
+        right.addWidget(self.status)
+        right.addWidget(self.go)
+        row = QHBoxLayout()
+        row.addWidget(self.back, 1)
+        row.addWidget(self.more)
+        right.addLayout(row)
+        side = QWidget()
+        side.setLayout(right)
+        side.setFixedWidth(250)
+        right.setContentsMargins(0, 0, 0, 0)
+        self.side = side
+
+        page = QHBoxLayout(self)
+        page.setContentsMargins(20, 16, 20, 20)
+        page.setSpacing(24)
+        page.addLayout(left, 1)
+        page.addWidget(side)
+        self.refresh()
+        self.back.setEnabled(bool(engine.snapshots()))
+        self.more.setEnabled(bool(engine.snapshots()))
+
+    def _slider(self, low, high, name, hint):
+        s = QSlider(Qt.Orientation.Horizontal, minimum=low, maximum=high)
+        s.setAccessibleName(f"{name}, {hint}")
+        s.setPageStep(10)
+        return s
+
+    def _ends(self, slider, low, high):
+        box = QVBoxLayout()
+        box.setSpacing(0)
+        box.addWidget(slider)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(low, objectName="note"))
+        row.addStretch()
+        row.addWidget(QLabel(high, objectName="note"))
+        box.addLayout(row)
+        return box
+
+    # --- Choices
+
+    @property
+    def choice(self):
+        return Choice(**(self.state["desktops"][self.tab] or self.state["desktops"][0]))
+
+    def change(self, **values):
+        if self.loading:
+            return
+        self.state["desktops"][self.tab] = asdict(Choice(**dict(asdict(self.choice), **values)))
+        self.status.clear()
+        self.refresh()
+
+    def pick_look(self, i):
+        self.change(look=LOOKS[i].id, accent=None)   # each look starts in its own color
+
+    def pick_accent(self, i):
+        if i == 99:
+            self.custom_accent()
+        else:
+            self.change(accent=None if i == 0 else ACCENTS[i - 1][1])
+
+    def custom_accent(self):
+        c = QColorDialog.getColor(QColor(palette(self.choice)["accent"]), self, "Choose an accent color")
+        self.change(accent=c.name()) if c.isValid() else self.refresh()
+
+    def change_option(self, key, on):
+        if self.loading:
+            return
+        self.state["options"][key] = on
+        self.refresh()
+
+    def change_tab(self, i):
+        self.tab = i
+        self.refresh()
+
+    def toggle_second(self, on):
+        if self.loading:
+            return
+        self.state["desktops"][1] = dict(self.state["desktops"][0]) if on else None
+        self.refresh()
+
+    # --- Drawing
+
+    def refresh(self):
+        self.loading = True
+        choice, pal = self.choice, palette(self.choice)
+        editable = self.tab == 0 or bool(self.state["desktops"][1])
+        self.second.setVisible(self.tab == 1)
+        self.second.setChecked(bool(self.state["desktops"][1]))
+        for b in self.looks.buttons():
+            b.setChecked(b.look.id == choice.look)
+            b.restyle(choice.mode, pal["text"], pal["accent"])
+            b.setEnabled(editable)
+        self.modes.button(1 if choice.mode == "dark" else 0).setChecked(True)
+        known = [c for _, c in ACCENTS]
+        self.own.color = BY_ID[choice.look].accent
+        is_custom = choice.accent is not None and choice.accent not in known
+        self.custom.setVisible(is_custom)
+        if is_custom:
+            self.custom.color = choice.accent
+        chosen = 0 if choice.accent is None else 99 if is_custom else known.index(choice.accent) + 1
+        self.swatches.button(chosen).setChecked(True)
+        for b in self.swatches.buttons():
+            b.ring = pal["text"]
+            b.update()
+        self.shade.setValue(choice.shade)
+        self.tint.setValue(choice.tint)
+        for w in (*self.modes.buttons(), *self.swatches.buttons(), self.shade, self.tint):
+            w.setEnabled(editable)
+        self.options["panel"].setText("Taskbar position and size" if self.tab == 0 else "Taskbar (follows Desktop 1)")
+        self.options["panel"].setEnabled(self.tab == 0)
+        options = self.state["options"]
+        self.dock.setEnabled(self.tab == 0 and options["panel"])
+        # Desktop 2 keeps Desktop 1's taskbar, and an unchanged taskbar is not resized.
+        self.preview.show_choice(choice, pal, options["wallpaper"], options["dock"] if options["panel"] else 100)
+        self.dress(pal, BY_ID[choice.look])
+        self.loading = False
+
+    def dress(self, p, look):
+        """The app wears the selected look."""
+        r = min(look.radius, 10)
+        font = engine.installed_font(look.fonts)
+        colors = self.palette()   # the check marks are drawn from these
+        for role, c in ((QPalette.ColorRole.Base, p["view"]), (QPalette.ColorRole.Text, p["text"]),
+                        (QPalette.ColorRole.Window, p["window"]), (QPalette.ColorRole.WindowText, p["text"]),
+                        (QPalette.ColorRole.Button, p["button"]), (QPalette.ColorRole.Highlight, p["accent"])):
+            colors.setColor(role, QColor(c))
+        QApplication.setPalette(colors)
+        hover, faint = mix(p["button"], p["text"], .08), mix(p["window"], p["text"], .28)
+        self.setStyleSheet(f"""
+            QWidget {{ background: {p['window']}; color: {p['text']}; {f"font-family: '{font}';" if font else ""} font-size: 10pt; }}
+            QLabel#heading {{ font-weight: 600; }}
+            QLabel#note {{ color: {p['muted']}; font-size: 9pt; }}
+            QPushButton, QToolButton {{ background: {p['button']}; border: 1px solid {p['border']}; border-radius: {r}px; padding: 7px 14px; }}
+            QPushButton:hover, QToolButton:hover {{ background: {hover}; }}
+            QPushButton:focus, QToolButton:focus {{ border: 2px solid {p['accent']}; padding: 6px 13px; }}
+            QPushButton:disabled, QToolButton:disabled, QCheckBox:disabled {{ color: {mix(p['text'], p['window'], .5)}; }}
+            QPushButton#mode:checked, QPushButton#tab:checked, QPushButton#primary {{
+                background: {p['accent']}; color: {p['accent_fg']}; border-color: {p['accent']}; }}
+            QPushButton#mode:checked:focus, QPushButton#tab:checked:focus, QPushButton#primary:focus {{ border-color: {p['text']}; }}
+            QPushButton#primary {{ font-weight: 600; padding: 10px; }}
+            QPushButton#primary:disabled {{ background: {p['button']}; color: {p['muted']}; border-color: {p['border']}; }}
+            QToolButton::menu-indicator {{ image: none; }}
+            QCheckBox {{ spacing: 8px; padding: 2px; }}
+            QCheckBox:focus {{ text-decoration: underline; }}
+            QSlider {{ height: 26px; }}
+            QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {faint}; }}
+            QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: {min(8, r)}px; background: {p['accent']}; }}
+            QSlider::handle:horizontal:focus {{ border: 2px solid {p['text']}; width: 12px; height: 12px; }}
+            QSlider::handle:horizontal:disabled {{ background: {faint}; }}
+            QMenu {{ border: 1px solid {p['border']}; padding: 4px; }}
+            QMenu::item {{ padding: 6px 14px; }} QMenu::item:selected {{ background: {p['accent']}; color: {p['accent_fg']}; }}
+        """)
+
+    # --- Work
+
+    def apply(self):
+        state = {"desktops": list(self.state["desktops"]), "options": dict(self.state["options"])}
+        name = BY_ID[self.state["desktops"][0]["look"]].name
+        self.start(lambda say: engine.apply(state, say), f"{name} look applied. Reopen any app that still looks different.")
+
+    def original(self):
+        answer = QMessageBox.question(
+            self, "Restore my original desktop",
+            "This puts back the desktop you had before Switcheroo. You can undo it afterwards.",
+            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Ok, QMessageBox.StandardButton.Cancel)
+        if answer == QMessageBox.StandardButton.Ok:
+            self.start(engine.restore_original, "Original desktop restored. Reopen any app that still looks different.")
+
+    def start(self, job, done):
+        if self.worker:
+            return
+        self.setEnabledAll(False)
+        self.worker = Worker(job)
+        self.worker.progress.connect(lambda s: self.status.setText(s + "…"))
+        self.worker.finished_with.connect(lambda problems, error: self.finish(problems, error, done))
+        self.worker.start()
+
+    def finish(self, problems, error, done):
+        self.worker.wait()
+        self.worker = None
+        self.state = engine.load_state()
+        self.loading = True
+        for k, c in self.options.items():
+            c.setChecked(self.state["options"][k])
+        self.dock.setValue(self.state["options"]["dock"])
+        self.loading = False
+        self.setEnabledAll(True)
+        self.refresh()
+        if error:
+            self.status.setText(f"Not applied. {error}")
+        elif problems:
+            self.status.setText("Mostly done. " + problems[0])
+            self.status.setToolTip("\n".join(problems))
+        else:
+            self.status.setText(done)
+
+    def setEnabledAll(self, on):
+        for w in (self.go, self.side):
+            w.setEnabled(on)
+        for b in (*self.looks.buttons(), *self.tabs.buttons()):
+            b.setEnabled(on)
+        if on:
+            has = bool(engine.snapshots())
+            self.back.setEnabled(has)
+            self.more.setEnabled(has)
+
+    def closeEvent(self, event):
+        if self.worker:   # never stop halfway through a change
+            self.status.setText("Finishing the current change first…")
+            event.ignore()
+
+
+def main():
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("Switcheroo")
+    app.setDesktopFileName("switcheroo")
+    app.setStyle("Fusion")   # draws the same whatever the desktop's own style is
+    w = Window()
+    w.show()
+    return app.exec()

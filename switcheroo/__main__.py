@@ -1,0 +1,59 @@
+import argparse
+import sys
+from dataclasses import asdict
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="switcheroo", description="Make KDE Plasma look like another operating system.")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("watch", help="change looks when you switch virtual desktops")
+    sub.add_parser("undo", help="undo the last change")
+    sub.add_parser("restore", help="go back to the desktop from before Switcheroo")
+    sub.add_parser("install", help="add Switcheroo to the app menu")
+    a = sub.add_parser("apply", help="apply a look")
+    a.add_argument("look")
+    a.add_argument("--dark", action="store_true")
+    a.add_argument("--accent", help="color such as #3a7bd5")
+    a.add_argument("--shade", type=int, default=0, help="-100 darker to 100 lighter")
+    a.add_argument("--tint", type=int, default=0, help="0 neutral to 100 tinted")
+    a.add_argument("--dock", type=int, help="dock thickness in percent, 50 to 130")
+    a.add_argument("--desktop", type=int, choices=(1, 2), default=1)
+    args = parser.parse_args()
+    if args.command is None:
+        from .app import main as window
+        return window()
+    if args.command == "watch":
+        from .watch import main as watch
+        return watch()
+    if args.command == "install":
+        from .engine import DATA, PROJECT, write
+        entry = DATA / "applications/switcheroo.desktop"
+        write(entry, "[Desktop Entry]\nType=Application\nName=Switcheroo\n"
+                     "Comment=Make your desktop look like another system\n"
+                     f'Exec="{PROJECT / "switcheroo.sh"}"\nIcon=preferences-desktop-theme-global\n'
+                     "Categories=Settings;DesktopSettings;Qt;KDE;\nKeywords=theme;look;dark;color;\n")
+        print(f"Added to the app menu: {entry}")
+        return 0
+    from PyQt6.QtGui import QGuiApplication
+    from . import engine
+    from .looks import DOCK_MAX, DOCK_MIN, Choice
+    app = QGuiApplication(sys.argv[:1])   # needed to paint wallpapers
+    try:
+        if args.command == "apply":
+            state = engine.load_state()
+            state["desktops"][args.desktop - 1] = asdict(Choice(
+                args.look, "dark" if args.dark else "light", args.accent, args.shade, args.tint))
+            if args.dock is not None:
+                state["options"]["dock"] = max(DOCK_MIN, min(DOCK_MAX, args.dock))
+            problems = engine.apply(state, print)
+        else:
+            problems = (engine.undo if args.command == "undo" else engine.restore_original)(print)
+    except (engine.SwitcherooError, ValueError) as e:
+        print(e, file=sys.stderr)
+        return 1
+    for p in problems:
+        print(p, file=sys.stderr)
+    return 1 if problems else 0
+
+
+sys.exit(main())
