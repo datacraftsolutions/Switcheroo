@@ -12,6 +12,12 @@ def main():
     sub.add_parser("watch", help="change looks when you switch virtual desktops")
     sub.add_parser("undo", help="undo the last change")
     sub.add_parser("restore", help="go back to the desktop from before Switcheroo")
+    sub.add_parser("saved", help="list your saved looks")
+    u = sub.add_parser("use", help="apply a saved look")
+    u.add_argument("name")
+    u.add_argument("--desktop", type=int, choices=(1, 2), default=1)
+    o = sub.add_parser("open", help="open the app, and add a shared look file if you give one")
+    o.add_argument("file", nargs="?")
     sub.add_parser("install", help="add Switcheroo to the app menu")
     a = sub.add_parser("apply", help="apply a look")
     a.add_argument("look")
@@ -25,9 +31,14 @@ def main():
     a.add_argument("--dock", type=int, help="dock thickness in percent, 50 to 130")
     a.add_argument("--desktop", type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
-    if args.command is None:
+    if args.command in (None, "open"):
         from .app import main as window
-        return window()
+        return window(getattr(args, "file", None))
+    if args.command == "saved":
+        from . import saved
+        for item in saved.load():
+            print(item.name)
+        return 0
     if args.command == "watch":
         from .watch import main as watch
         return watch()
@@ -42,9 +53,20 @@ def main():
     from .looks import DOCK_MAX, DOCK_MIN, Choice
     app = QGuiApplication(sys.argv[:1])   # needed to paint wallpapers
     try:
-        if args.command == "apply":
+        if args.command in ("apply", "use"):
             if engine.wrong_desktop():
                 raise engine.SwitcherooError(engine.wrong_desktop())
+        if args.command == "use":
+            from . import saved
+            item = saved.find(args.name)
+            if not item:
+                raise ValueError(f"You have no saved look called {args.name}. See them with: switcheroo saved")
+            state = engine.load_state()
+            state["desktops"][args.desktop - 1] = asdict(item.choice)
+            if args.desktop == 1:
+                state["options"]["dock"] = item.dock
+            problems = engine.apply(state, print)
+        elif args.command == "apply":
             state = engine.load_state()
             state["desktops"][args.desktop - 1] = asdict(Choice(
                 args.look, "dark" if args.dark else "light", args.accent, args.shade, args.tint, args.auto))

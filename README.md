@@ -7,8 +7,8 @@ Ubuntu or Pop!_OS, in light or dark, with your own accent color, shade and tint.
 
 You need KDE Plasma 6 on a Debian or Ubuntu based system, such as Kubuntu.
 
-1. Download `switcheroo_1.1.0_all.deb`.
-2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.1.0_all.deb` in the
+1. Download `switcheroo_1.2.0_all.deb`.
+2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.2.0_all.deb` in the
    folder you downloaded it to.
 3. Open Switcheroo from the app menu, pick a look and press Apply look.
 
@@ -26,6 +26,15 @@ from the zone's main city. Nothing is looked up online.
 Each desktop can be Light, Dark or Auto, and the times are shared. If you pick other colors in KDE's System Settings,
 Switcheroo leaves them alone until you apply a look or move to a desktop with a different look.
 
+## Saved looks
+
+Set up a look you like and choose Save this look. It is kept under Saved looks with its system, mode, colors and dock
+thickness. Pick it there any time and press Apply look.
+
+To share one, pick it, then choose Edit and "Save as a file to share". The other person opens that file by
+double-clicking it, or with Open a look file. The file holds only the look's name and settings. Fonts and icons are not
+included, so it can look a little different on a computer that does not have the same ones.
+
 ## Commands
 
     switcheroo            open the app
@@ -33,6 +42,8 @@ Switcheroo leaves them alone until you apply a look or move to a desktop with a 
     switcheroo restore    go back to the desktop from before Switcheroo
     switcheroo apply win11 --auto
     switcheroo apply win11 --auto --dark-from 19:30 --dark-until 7:00
+    switcheroo saved      list your saved looks
+    switcheroo use "Night work"
     switcheroo apply macos --dark --accent "#3a7bd5" --shade -20 --tint 30 --dock 70
 
 To run it from this folder without installing, use `./switcheroo.sh` in place of `switcheroo`. That needs

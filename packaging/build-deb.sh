@@ -9,7 +9,7 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 root=$work/root; app=$root/usr/lib/switcheroo
 umask 022
 
-mkdir -p "$app" "$root"/{DEBIAN,usr/bin,usr/share/{applications,metainfo,icons/hicolor/scalable/apps,doc/switcheroo}}
+mkdir -p "$app" "$root"/{DEBIAN,usr/bin,usr/share/{applications,mime/packages,metainfo,icons/hicolor/scalable/apps,doc/switcheroo}}
 cp -r switcheroo "$app/"
 find "$app" -name __pycache__ -prune -exec rm -rf {} +
 install -m 755 switcheroo.sh "$app/switcheroo.sh"
@@ -19,6 +19,7 @@ python3 -c 'from switcheroo import desktop_entry; print(desktop_entry("switchero
     > "$root/usr/share/applications/switcheroo.desktop"
 sed "s/@VERSION@/$version/; s/@DATE@/$date/" packaging/switcheroo.metainfo.xml.in \
     > "$root/usr/share/metainfo/switcheroo.metainfo.xml"
+install -m 644 packaging/switcheroo-mime.xml "$root/usr/share/mime/packages/switcheroo.xml"
 install -m 644 README.md "$root/usr/share/doc/switcheroo/README.md"
 
 cat > "$root/DEBIAN/control" <<CONTROL

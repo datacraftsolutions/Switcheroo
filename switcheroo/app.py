@@ -2,13 +2,13 @@
 import sys
 from dataclasses import asdict
 
-from PyQt6.QtCore import QLocale, QPointF, QRectF, QSize, Qt, QThread, QTime, QTimer, pyqtSignal
+from PyQt6.QtCore import QDir, QEvent, QLocale, QPointF, QRectF, QSize, Qt, QThread, QTime, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
-from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QGridLayout,
-                             QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
+from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QFileDialog, QGridLayout,
+                             QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                              QTimeEdit, QToolButton, QVBoxLayout, QWidget)
 
-from . import daylight, engine
+from . import daylight, engine, saved
 from .art import paint_desktop
 from .color import mix
 from .looks import BY_ID, DOCK_MAX, DOCK_MIN, LOOKS, Choice, in_mode, palette
@@ -79,13 +79,17 @@ class LookButton(QAbstractButton):
     def __init__(self, look):
         super().__init__()
         self.look, self.mode, self.ink, self.ring, self.cache = look, "light", "#000000", "#000000", None
+        self.name = look.name
         self.setCheckable(True)
-        self.setText(look.name)
+        self.setAccessibleName(self.name)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self):
         return QSize(132, 106)
+
+    def picture(self):
+        return Choice(self.look.id, self.mode)
 
     def restyle(self, mode, ink, ring):
         if mode != self.mode:
@@ -110,7 +114,7 @@ class LookButton(QAbstractButton):
             clip = QPainterPath()
             clip.addRoundedRect(box, 6, 6)
             q.setClipPath(clip)
-            paint_desktop(q, box, self.look, palette(Choice(self.look.id, self.mode)), "")
+            paint_desktop(q, box, self.look, palette(self.picture()), "")
             q.end()
         p.drawPixmap(0, 0, self.cache)
         if self.isChecked() or self.hasFocus() or self.underMouse():
@@ -123,13 +127,27 @@ class LookButton(QAbstractButton):
         f.setWeight(QFont.Weight.DemiBold if self.isChecked() else QFont.Weight.Normal)
         p.setFont(f)
         p.setPen(QColor(self.ink))
-        p.drawText(QRectF(0, box.bottom() + 4, self.width(), 22), Qt.AlignmentFlag.AlignCenter, self.look.name)
+        p.drawText(QRectF(0, box.bottom() + 4, self.width(), 22), Qt.AlignmentFlag.AlignCenter,
+                   p.fontMetrics().elidedText(self.name, Qt.TextElideMode.ElideRight, self.width() - 8))
 
     def enterEvent(self, _):
         self.update()
 
     def leaveEvent(self, _):
         self.update()
+
+
+class SavedButton(LookButton):
+    """A saved look, shown in its own colors."""
+
+    def __init__(self, item):
+        super().__init__(BY_ID[item.choice.look])
+        self.item, self.name = item, item.name
+        self.setAccessibleName(item.name)
+        self.setToolTip(item.name.replace("&", "&amp;").replace("<", "&lt;"))
+
+    def picture(self):
+        return in_mode(self.item.choice, self.mode)
 
 
 class Swatch(QAbstractButton):
@@ -202,11 +220,55 @@ class Window(QWidget):
             grid.addWidget(b, i // 4, i % 4)
         self.looks.idClicked.connect(self.pick_look)
 
+        # The looks area has two pages: the systems, and the user's own
+        systems, self.shelf, self.shelf_grid = QWidget(), QWidget(), QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        systems.setLayout(grid)
+        self.saved = QButtonGroup(self)
+        self.saved.idClicked.connect(self.pick_saved)
+        self.shelf_grid.setContentsMargins(0, 0, 0, 0)
+        self.shelf_grid.setSpacing(6)
+        for i in range(4):
+            self.shelf_grid.setColumnStretch(i, 1)
+        self.shelf.setLayout(self.shelf_grid)
+        shelf_scroll = QScrollArea(widgetResizable=True)
+        shelf_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        shelf_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        shelf_scroll.setWidget(self.shelf)
+        self.empty = QLabel("No saved looks yet. Set up a look you like, then choose Save this look.",
+                            wordWrap=True, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.pages = QStackedWidget()
+        for w in (systems, shelf_scroll, self.empty):
+            self.pages.addWidget(w)
+        self.pages.setFixedHeight(systems.sizeHint().height())
+        self.kinds, look_row = QButtonGroup(self), QHBoxLayout()
+        look_row.setSpacing(4)
+        for i, name in enumerate(("Systems", "Saved looks")):
+            b = QPushButton(name, checkable=True, objectName="tab")
+            self.kinds.addButton(b, i)
+            look_row.addWidget(b)
+        self.kinds.button(0).setChecked(True)
+        self.kinds.idClicked.connect(self.show_page)
+        look_row.addStretch()
+        self.edit = QToolButton(text="Edit", popupMode=QToolButton.ToolButtonPopupMode.InstantPopup)
+        edit_menu = QMenu(self.edit)
+        for text, job in (("Rename", self.rename_saved), ("Save as a file to share", self.export_saved),
+                          ("Delete", self.delete_saved)):
+            edit_menu.addAction(text, job)
+        self.edit.setMenu(edit_menu)
+        self.bring = QPushButton("Open a look file")
+        self.bring.clicked.connect(self.import_saved)
+        self.keep = QPushButton("Save this look")
+        self.keep.clicked.connect(self.save_look)
+        for b in (self.edit, self.bring, self.keep):
+            look_row.addWidget(b)
+
         left = QVBoxLayout()
         left.setSpacing(12)
         left.addLayout(tab_row)
         left.addWidget(self.preview, 1)
-        left.addLayout(grid)
+        left.addLayout(look_row)
+        left.addWidget(self.pages)
 
         # Right: adjustments
         self.modes, mode_row = QButtonGroup(self), QHBoxLayout()
@@ -335,6 +397,7 @@ class Window(QWidget):
         page.setSpacing(24)
         page.addLayout(left, 1)
         page.addWidget(side)
+        self.fill_shelf()
         self.refresh()
         self.night = QTimer(self, interval=60_000)   # the window follows the time of day too
         self.night.timeout.connect(lambda: self.choice.auto and not self.worker and self.refresh())
@@ -407,6 +470,126 @@ class Window(QWidget):
         self.state["desktops"][1] = dict(self.state["desktops"][0]) if on else None
         self.refresh()
 
+    # --- Saved looks
+
+    def fill_shelf(self):
+        for b in self.saved.buttons():
+            self.saved.removeButton(b)
+            self.shelf_grid.removeWidget(b)
+            b.hide()
+            b.deleteLater()
+        self.shelf_grid.setRowStretch(self.shelf_grid.rowCount() - 1, 0)
+        self.items = saved.load()
+        for i, item in enumerate(self.items):
+            b = SavedButton(item)
+            self.saved.addButton(b, i)
+            self.shelf_grid.addWidget(b, i // 4, i % 4)
+        self.shelf_grid.setRowStretch(len(self.items) // 4 + 1, 1)
+        self.show_page()
+
+    def show_page(self, _=None):
+        mine = self.kinds.checkedId() == 1
+        self.pages.setCurrentIndex(0 if not mine else 1 if self.items else 2)
+        self.edit.setVisible(mine and bool(self.items))
+        self.bring.setVisible(mine)
+
+    def picked(self):
+        """The saved look that matches what is set up now, or None."""
+        dock = self.state["options"]["dock"] if self.tab == 0 else None
+        return next((i for i in self.items if i.same_as(self.choice, dock)), None)
+
+    def pick_saved(self, i):
+        item = self.items[i]
+        self.state["desktops"][self.tab] = asdict(item.choice)
+        if self.tab == 0:   # the dock belongs to Desktop 1
+            self.state["options"]["dock"] = item.dock
+        self.status.clear()
+        self.refresh()
+
+    def ask_name(self, title, text):
+        name, ok = QInputDialog.getText(self, title, "Name", text=text)
+        return name if ok else None
+
+    def saved_job(self, job):
+        """Run something that changes the saved looks, and show what went wrong if it fails."""
+        try:
+            message = job()
+        except engine.SwitcherooError as e:
+            message = str(e)
+        except OSError as e:
+            message = f"Could not change your saved looks: {e.strerror}"
+        self.fill_shelf()
+        self.refresh()
+        self.status.setText(message)
+
+    def save_look(self):
+        now = self.picked()
+        name = self.ask_name("Save this look", now.name if now else saved.suggest(self.choice))
+        if name is None:
+            return
+
+        def job():
+            clean = saved.clean_name(name)
+            if saved.find(clean) and not self.sure(f"Replace {clean}?", "You already have a look with this name.", "Replace"):
+                return ""
+            saved.save(clean, self.choice, self.state["options"]["dock"])
+            self.kinds.button(1).setChecked(True)
+            return f"Saved as {clean}."
+        self.saved_job(job)
+
+    def rename_saved(self):
+        item = self.picked()
+        name = item and self.ask_name("Rename", item.name)
+        if name:
+            self.saved_job(lambda: f"Renamed to {saved.rename(item.name, name)}.")
+
+    def delete_saved(self):
+        item = self.picked()
+        if item and self.sure(f"Delete {item.name}?", "Your desktop stays as it is. This cannot be undone.", "Delete"):
+            self.saved_job(lambda: saved.delete(item.name) or f"Deleted {item.name}.")
+
+    def export_saved(self):
+        item = self.picked()
+        if not item:
+            return
+        start = QDir.homePath() + "/" + item.name.replace("/", "-").lstrip(".") + saved.SUFFIX
+        path, _ = QFileDialog.getSaveFileName(self, "Save as a file to share", start, f"Switcheroo looks (*{saved.SUFFIX})")
+        if path:
+            self.saved_job(lambda: f"Saved {saved.export_to(item, path).name}.")
+
+    def import_saved(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open a look file", QDir.homePath(), f"Switcheroo looks (*{saved.SUFFIX})")
+        if path:
+            self.open_file(path)
+
+    def open_file(self, path):
+        def job():
+            item = saved.import_from(path)
+            self.kinds.button(1).setChecked(True)
+            self.change_tab(0)
+            self.tabs.button(0).setChecked(True)
+            self.state["desktops"][0] = asdict(item.choice)
+            self.state["options"]["dock"] = item.dock
+            return f"Added {item.name}. Press Apply look to use it."
+        self.saved_job(job)
+
+    def sure(self, title, text, button):
+        box = QMessageBox(QMessageBox.Icon.Question, "Switcheroo", title, parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText(text)
+        yes = box.addButton(button, QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is yes
+
+    def changeEvent(self, event):
+        # Another Switcheroo window may have changed the list.
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self.worker \
+                and hasattr(self, "items") and saved.load() != self.items:
+            self.fill_shelf()
+            self.refresh()
+        super().changeEvent(event)
+
     # --- Drawing
 
     def refresh(self):
@@ -419,6 +602,18 @@ class Window(QWidget):
             b.setChecked(b.look.id == choice.look)
             b.restyle(choice.mode, pal["text"], pal["accent"])
             b.setEnabled(editable)
+        now = self.picked()
+        self.saved.setExclusive(False)   # none may be picked
+        night = any(i.choice.auto for i in self.items) and daylight.is_dark(self.state["options"])
+        for b in self.saved.buttons():
+            c = b.item.choice
+            b.setChecked(b.item is now)
+            b.restyle(("dark" if night else "light") if c.auto else c.mode, pal["text"], pal["accent"])
+            b.setEnabled(editable)
+        self.saved.setExclusive(now is not None)
+        self.edit.setEnabled(now is not None)
+        self.edit.setToolTip("" if now else "Pick a saved look first")
+        self.keep.setEnabled(editable)
         self.modes.button(2 if choice.auto else 1 if choice.mode == "dark" else 0).setChecked(True)
         self.auto_box.setVisible(choice.auto)
         if choice.auto:
@@ -442,6 +637,7 @@ class Window(QWidget):
         self.options["panel"].setEnabled(self.tab == 0)
         self.options["drawer"].setEnabled(self.tab == 0 and self.state["options"]["panel"])
         options = self.state["options"]
+        self.dock.setValue(options["dock"])
         self.dock.setEnabled(self.tab == 0 and options["panel"])
         # Desktop 2 keeps Desktop 1's taskbar, and an unchanged taskbar is not resized.
         self.preview.show_choice(choice, pal, options["wallpaper"], options["dock"] if options["panel"] else 100)
@@ -555,9 +751,9 @@ class Window(QWidget):
             self.status.setText(done)
 
     def setEnabledAll(self, on):
-        for w in (self.go, self.side):
+        for w in (self.go, self.side, self.edit, self.bring, self.keep):
             w.setEnabled(on)
-        for b in (*self.looks.buttons(), *self.tabs.buttons()):
+        for b in (*self.looks.buttons(), *self.saved.buttons(), *self.tabs.buttons()):
             b.setEnabled(on)
         if on:
             has = bool(engine.snapshots())
@@ -570,7 +766,7 @@ class Window(QWidget):
             event.ignore()
 
 
-def main():
+def main(file=None):
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Switcheroo")
     app.setDesktopFileName("switcheroo")
@@ -581,4 +777,6 @@ def main():
         return 1
     w = Window()
     w.show()
+    if file:
+        w.open_file(file)
     return app.exec()

@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 TMP = tempfile.TemporaryDirectory()   # never the real home
 os.environ["XDG_CONFIG_HOME"], os.environ["XDG_DATA_HOME"] = TMP.name + "/config", TMP.name + "/data"
 
-from switcheroo import daylight, engine, generate   # noqa: E402
+from switcheroo import daylight, engine, generate, saved   # noqa: E402
 from switcheroo.color import contrast, from_oklab, oklab, rgb   # noqa: E402
 from switcheroo.looks import LOOKS, Choice, dock_height, palette   # noqa: E402
 
@@ -125,6 +125,45 @@ class Files(unittest.TestCase):
     def test_only_one_change_at_a_time(self):
         with engine.lock() as mine, engine.lock(wait=False) as other:
             self.assertEqual((mine, other), (True, False))
+
+    def test_saved_looks(self):
+        mine = Choice("macos", "dark", "#3a7bd5", -20, 30)
+        saved.save("  Night\nwork ", mine, 70)
+        self.assertEqual([(i.name, i.choice, i.dock) for i in saved.load()], [("Night work", mine, 70)])
+        saved.save("night WORK", Choice("win10"), 100)   # same name replaces
+        self.assertEqual(len(saved.load()), 1)
+        saved.save("Day", Choice("win11", auto=True), 100)
+        self.assertRaises(engine.SwitcherooError, saved.rename, "Day", "Night work")
+        self.assertRaises(engine.SwitcherooError, saved.save, "  ", mine, 100)
+        self.assertTrue(saved.find("day").same_as(Choice("win11", "dark", auto=True), 100))
+        saved.delete("night WORK")
+        self.assertEqual([i.name for i in saved.load()], ["Day"])
+        saved.SAVED.write_text("{broken")
+        saved.save("New", mine, 100)
+        self.assertEqual(len(saved.load()), 1)
+        self.assertEqual(saved.SAVED.with_name("looks-unreadable.json").read_text(), "{broken")
+        saved.delete("New")
+
+    def test_shared_files(self):
+        folder = Path(TMP.name)
+        item = saved.save("Café / late", Choice("popos", "dark", tint=40), 90)
+        path = saved.export_to(item, folder / "shared")
+        self.assertEqual(path.name, "shared.switcheroo")
+        self.assertEqual(saved.import_from(path).name, "Café / late")   # already there
+        self.assertEqual(len(saved.load()), 1)
+        saved.save("Café / late", Choice("win10"), 100)
+        self.assertEqual(saved.import_from(path).name, "Café / late 2")
+        good = json.loads(path.read_text())
+        bad = folder / "bad.switcheroo"
+        for text in ("", "[]", "{}", "nonsense", "[" * 50000, "x" * 70000, *(json.dumps(dict(good, **change)) for change in (
+                dict(look="../../etc"), dict(look=["a"]), dict(mode="x"), dict(accent="url(x)"), dict(accent=5),
+                dict(shade=float("inf")), dict(shade="a"), dict(name=""), dict(name=7), dict(dock=None)))):
+            bad.write_text(text)
+            self.assertRaises(engine.SwitcherooError, saved.import_from, bad)
+        bad.write_bytes(b"\xff\xfe\x00")
+        self.assertRaises(engine.SwitcherooError, saved.import_from, bad)
+        self.assertRaises(engine.SwitcherooError, saved.import_from, folder / "missing")
+        self.assertEqual(len(saved.load()), 2)
 
     def test_wrong_desktop_is_explained(self):
         def check(**env):
