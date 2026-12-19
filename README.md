@@ -3,13 +3,29 @@
 Makes a KDE Plasma 6 desktop look like Windows 11, Windows 10, Windows XP, macOS, iPad, Pixel Tablet,
 Ubuntu or Pop!_OS, in light or dark, with your own accent color, shade and tint.
 
-    ./switcheroo.sh            open the app
-    ./switcheroo.sh install    add it to the app menu
-    ./switcheroo.sh undo       undo the last change
-    ./switcheroo.sh restore    go back to the desktop from before Switcheroo
-    ./switcheroo.sh apply macos --dark --accent "#3a7bd5" --shade -20 --tint 30 --dock 70
+## Install
 
-Needs `python3-pyqt6`.
+You need KDE Plasma 6 on a Debian or Ubuntu based system, such as Kubuntu.
+
+1. Download `switcheroo_1.0.0_all.deb`.
+2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.0.0_all.deb` in the
+   folder you downloaded it to.
+3. Open Switcheroo from the app menu, pick a look and press Apply look.
+
+To update, install the newer file the same way.
+
+To remove it, first open Switcheroo and choose More, then "Restore my original desktop". Removing the app does not
+change your desktop back by itself. Then uninstall it from your software app, or run `sudo apt remove switcheroo`.
+
+## Commands
+
+    switcheroo            open the app
+    switcheroo undo       undo the last change
+    switcheroo restore    go back to the desktop from before Switcheroo
+    switcheroo apply macos --dark --accent "#3a7bd5" --shade -20 --tint 30 --dock 70
+
+To run it from this folder without installing, use `./switcheroo.sh` in place of `switcheroo`. That needs
+`python3-pyqt6`, and `./switcheroo.sh install` adds it to the app menu.
 
 ## How it works
 
@@ -27,8 +43,16 @@ the first one is never deleted.
 - Some open apps, mostly GNOME ones, need reopening to change.
 - Apps with their own themes (terminal color profiles, some Electron apps) at most follow light or dark.
 - It uses fonts and icon themes that are already installed, and falls back to the closest one.
+  The package brings matching ones for Pixel, Ubuntu and Pop!_OS. There are no packaged Windows or Apple icons, so those
+  looks use KDE's icons unless you add a set such as Fluent or WhiteSur yourself.
 - No system logos or original wallpapers are included. The wallpapers are drawn by the app.
 
 ## Tests
 
     python3 -m unittest discover tests
+
+## Build the package
+
+    packaging/build-deb.sh
+
+This writes `dist/switcheroo_<version>_all.deb`. The version number is in `switcheroo/__init__.py`.

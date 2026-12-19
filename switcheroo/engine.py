@@ -38,6 +38,16 @@ class SwitcherooError(Exception):
     pass
 
 
+def wrong_desktop():
+    """What to tell someone who is not using KDE Plasma 6, or None."""
+    desktop, version = os.environ.get("XDG_CURRENT_DESKTOP", ""), os.environ.get("KDE_SESSION_VERSION", "")
+    if desktop and "KDE" not in desktop.upper().split(":"):
+        return (f"Switcheroo needs the KDE Plasma desktop, and you are using {desktop.split(':')[-1]}. "
+                "Log out, choose Plasma on the login screen, log in and open Switcheroo again.")
+    if version and version != "6":
+        return f"Switcheroo needs KDE Plasma 6, and you are using version {version}. Update your system first."
+
+
 # --- Small helpers --------------------------------------------------------------------------------
 
 def run(*cmd, check=True, timeout=30):
@@ -521,6 +531,7 @@ def sync_watcher(state):
         AUTOSTART.unlink(missing_ok=True)
         return
     write(AUTOSTART, "[Desktop Entry]\nType=Application\nName=Switcheroo desktop switcher\n"
+                     f'TryExec={PROJECT / "switcheroo.sh"}\n'   # ignored once Switcheroo is removed
                      f'Exec="{PROJECT / "switcheroo.sh"}" watch\nOnlyShowIn=KDE;\nNoDisplay=true\n')
     subprocess.Popen([str(PROJECT / "switcheroo.sh"), "watch"], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

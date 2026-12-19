@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- One window, two systems: square and light on the left, round and dark on the right. -->
+  <path d="M10 18H64V110H10Z" fill="#f4f6f9"/>
+  <path d="M10 18H64V42H10Z" fill="#1f6fd6"/>
+  <path d="M64 18H98A20 20 0 0 1 118 38V90A20 20 0 0 1 98 110H64Z" fill="#2b2833"/>
+  <path d="M64 18H98A20 20 0 0 1 118 38V42H64Z" fill="#453f52"/>
+  <path d="M18 26H26V34H18Z" fill="#ffffff"/>
+  <circle cx="102" cy="31" r="5" fill="#ff8a4c"/>
+  <circle cx="87" cy="31" r="5" fill="#8d859c"/>
+  <path d="M36 69H72V56L100 76L72 96V83H36Z" fill="#ff8a4c"/>
+  <path d="M36 69H64V83H36Z" fill="#1f6fd6"/>
+</svg>

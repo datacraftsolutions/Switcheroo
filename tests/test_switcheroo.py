@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import xml.dom.minidom
 from pathlib import Path
 
@@ -90,6 +91,14 @@ class Files(unittest.TestCase):
         for look in LOOKS:
             self.assertEqual(dock_height(look, 100), look.panel["height"])
             self.assertGreaterEqual(dock_height(look, 50), 24)
+
+    def test_wrong_desktop_is_explained(self):
+        def check(**env):
+            with mock.patch.dict(os.environ, env):
+                return engine.wrong_desktop()
+        self.assertIsNone(check(XDG_CURRENT_DESKTOP="KDE", KDE_SESSION_VERSION="6"))
+        self.assertIn("GNOME", check(XDG_CURRENT_DESKTOP="ubuntu:GNOME", KDE_SESSION_VERSION=""))
+        self.assertIn("version 5", check(XDG_CURRENT_DESKTOP="KDE", KDE_SESSION_VERSION="5"))
 
     def test_drawer_is_installed_and_updated(self):
         target = engine.DATA / "plasma/plasmoids/org.switcheroo.drawer"

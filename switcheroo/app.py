@@ -5,7 +5,7 @@ from dataclasses import asdict
 from PyQt6.QtCore import QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QGridLayout,
-                             QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QSizePolicy, QSlider,
+                             QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
                              QToolButton, QVBoxLayout, QWidget)
 
 from . import engine
@@ -157,7 +157,8 @@ class Window(QWidget):
         super().__init__()
         self.setWindowTitle("Switcheroo")
         self.state, self.tab, self.worker, self.loading = engine.load_state(), 0, None, False
-        self.resize(1120, 740)
+        room = self.screen().availableSize()
+        self.resize(min(1120, room.width()), min(820, room.height() - 40))   # leave space for the title bar
 
         # Left: which desktop, the preview, the looks
         self.tabs = QButtonGroup(self)
@@ -225,6 +226,7 @@ class Window(QWidget):
             c = QCheckBox(text)
             c.setChecked(self.state["options"][key])
             c.toggled.connect(lambda on, k=key: self.change_option(k, on))
+            c.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)   # never squashed
             self.options[key] = c
             option_box.addWidget(c)
 
@@ -244,19 +246,29 @@ class Window(QWidget):
         menu.addAction("Restore my original desktop", self.original)
         self.more.setMenu(menu)
 
-        right = QVBoxLayout()
+        # The adjustments scroll on a small screen; the buttons below them always stay in view.
+        tools, right = QVBoxLayout(), QVBoxLayout()
+        tools.setSpacing(8)
+        tools.setContentsMargins(0, 0, 14, 0)
         right.setSpacing(8)
-        right.addLayout(mode_row)
+        tools.addLayout(mode_row)
         for title, item in (("Accent color", colors), (None, choose),
                             ("Shade", self._ends(self.shade, "Darker", "Lighter")),
                             ("Tint", self._ends(self.tint, "Neutral", "Tinted")),
                             ("Also change", option_box),
                             ("Dock thickness", self._ends(self.dock, "Thinner", "Thicker"))):
             if title:
-                right.addSpacing(10)
-                right.addWidget(QLabel(title, objectName="heading"))
-            right.addWidget(item) if isinstance(item, QWidget) else right.addLayout(item)
-        right.addStretch()
+                tools.addSpacing(10)
+                tools.addWidget(QLabel(title, objectName="heading"))
+            tools.addWidget(item) if isinstance(item, QWidget) else tools.addLayout(item)
+        tools.addStretch()
+        inner = QWidget()
+        inner.setLayout(tools)
+        scroll = QScrollArea(widgetResizable=True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(inner)
+        right.addWidget(scroll, 1)
         right.addWidget(self.status)
         right.addWidget(self.go)
         row = QHBoxLayout()
@@ -265,7 +277,7 @@ class Window(QWidget):
         right.addLayout(row)
         side = QWidget()
         side.setLayout(right)
-        side.setFixedWidth(250)
+        side.setFixedWidth(264)
         right.setContentsMargins(0, 0, 0, 0)
         self.side = side
 
@@ -407,6 +419,10 @@ class Window(QWidget):
             QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: {min(8, r)}px; background: {p['accent']}; }}
             QSlider::handle:horizontal:focus {{ border: 2px solid {p['text']}; width: 12px; height: 12px; }}
             QSlider::handle:horizontal:disabled {{ background: {faint}; }}
+            QScrollBar:vertical {{ width: 8px; border: none; }}
+            QScrollBar::handle:vertical {{ background: {faint}; border-radius: {min(4, r)}px; min-height: 40px; }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
             QMenu {{ border: 1px solid {p['border']}; padding: 4px; }}
             QMenu::item {{ padding: 6px 14px; }} QMenu::item:selected {{ background: {p['accent']}; color: {p['accent_fg']}; }}
         """)
@@ -475,6 +491,10 @@ def main():
     app.setApplicationName("Switcheroo")
     app.setDesktopFileName("switcheroo")
     app.setStyle("Fusion")   # draws the same whatever the desktop's own style is
+    problem = engine.wrong_desktop()
+    if problem:
+        QMessageBox.information(None, "Switcheroo", problem)
+        return 1
     w = Window()
     w.show()
     return app.exec()

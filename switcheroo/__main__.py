@@ -2,9 +2,12 @@ import argparse
 import sys
 from dataclasses import asdict
 
+from . import __version__, desktop_entry
+
 
 def main():
     parser = argparse.ArgumentParser(prog="switcheroo", description="Make KDE Plasma look like another operating system.")
+    parser.add_argument("--version", action="version", version=f"Switcheroo {__version__}")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("watch", help="change looks when you switch virtual desktops")
     sub.add_parser("undo", help="undo the last change")
@@ -28,10 +31,7 @@ def main():
     if args.command == "install":
         from .engine import DATA, PROJECT, write
         entry = DATA / "applications/switcheroo.desktop"
-        write(entry, "[Desktop Entry]\nType=Application\nName=Switcheroo\n"
-                     "Comment=Make your desktop look like another system\n"
-                     f'Exec="{PROJECT / "switcheroo.sh"}"\nIcon=preferences-desktop-theme-global\n'
-                     "Categories=Settings;DesktopSettings;Qt;KDE;\nKeywords=theme;look;dark;color;\n")
+        write(entry, desktop_entry(f'"{PROJECT / "switcheroo.sh"}"', PROJECT / "switcheroo/icon.svg"))
         print(f"Added to the app menu: {entry}")
         return 0
     from PyQt6.QtGui import QGuiApplication
@@ -40,6 +40,8 @@ def main():
     app = QGuiApplication(sys.argv[:1])   # needed to paint wallpapers
     try:
         if args.command == "apply":
+            if engine.wrong_desktop():
+                raise engine.SwitcherooError(engine.wrong_desktop())
             state = engine.load_state()
             state["desktops"][args.desktop - 1] = asdict(Choice(
                 args.look, "dark" if args.dark else "light", args.accent, args.shade, args.tint))

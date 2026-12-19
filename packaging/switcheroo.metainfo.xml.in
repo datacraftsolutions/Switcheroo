@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>switcheroo</id>
+  <name>Switcheroo</name>
+  <summary>Make your desktop look like another system</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <description>
+    <p>Make KDE Plasma look like Windows 11, Windows 10, Windows XP, macOS, iPad, Pixel Tablet, Ubuntu or Pop!_OS.</p>
+    <p>Pick a look, choose light or dark, and adjust the colors. Switcheroo changes your apps, window borders, taskbar, app drawer, wallpaper, icons and font together. It saves your desktop before every change, so you can undo it or go back to where you started.</p>
+  </description>
+  <launchable type="desktop-id">switcheroo.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@VERSION@" date="@DATE@"/></releases>
+</component>
