@@ -3,6 +3,41 @@
 Makes a KDE Plasma 6 desktop look like Windows 11, Windows 10, Windows XP, macOS, iPad, Pixel Tablet,
 Ubuntu or Pop!_OS, in light or dark, with your own accent color, shade and tint.
 
+![The Switcheroo window, with a preview, eight looks to pick from, and color settings](docs/screenshots/app.png)
+
+## Screenshots
+
+| Windows 11 | Windows 10 |
+|---|---|
+| ![Windows 11 look](docs/screenshots/win11.jpg) | ![Windows 10 look](docs/screenshots/win10.jpg) |
+| **Windows XP** | **macOS** |
+| ![Windows XP look](docs/screenshots/winxp.jpg) | ![macOS look](docs/screenshots/macos.jpg) |
+| **iPad** | **Pixel Tablet** |
+| ![iPad look](docs/screenshots/ipad.jpg) | ![Pixel Tablet look](docs/screenshots/pixel.jpg) |
+| **Ubuntu** | **Pop!_OS** |
+| ![Ubuntu look](docs/screenshots/ubuntu.jpg) | ![Pop!_OS look](docs/screenshots/popos.jpg) |
+
+### App drawers
+
+| Windows 11 | Windows 10 |
+|---|---|
+| ![Windows 11 app drawer](docs/screenshots/win11-drawer.jpg) | ![Windows 10 app drawer](docs/screenshots/win10-drawer.jpg) |
+| **Windows XP** | **macOS** |
+| ![Windows XP app drawer](docs/screenshots/winxp-drawer.jpg) | ![macOS app drawer](docs/screenshots/macos-drawer.jpg) |
+| **iPad** | **Pixel Tablet** |
+| ![iPad app drawer](docs/screenshots/ipad-drawer.jpg) | ![Pixel Tablet app drawer](docs/screenshots/pixel-drawer.jpg) |
+| **Ubuntu** | **Pop!_OS** |
+| ![Ubuntu app drawer](docs/screenshots/ubuntu-drawer.jpg) | ![Pop!_OS app drawer](docs/screenshots/popos-drawer.jpg) |
+
+### Dark mode and snap layouts
+
+| Dark mode | Windows 11 snap layouts |
+|---|---|
+| ![The macOS look in dark mode](docs/screenshots/macos-dark.jpg) | ![Dragging a window onto a box in the snap layout bar](docs/screenshots/snap-layouts.jpg) |
+
+These were taken with KDE's own icons on most looks. Yours may look different, depending on the icon sets and fonts you
+have.
+
 ## Install
 
 You need KDE Plasma 6 on a Debian or Ubuntu based system, such as Kubuntu.
