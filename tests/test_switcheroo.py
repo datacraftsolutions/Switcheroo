@@ -14,7 +14,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt6.QtGui import QGuiApplication   # noqa: E402
+from PyQt6.QtCore import QRectF   # noqa: E402
+from PyQt6.QtGui import QGuiApplication, QImage, QPainter   # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -22,6 +23,7 @@ TMP = tempfile.TemporaryDirectory()   # never the real home
 os.environ["XDG_CONFIG_HOME"], os.environ["XDG_DATA_HOME"] = TMP.name + "/config", TMP.name + "/data"
 
 from switcheroo import chimes, daylight, engine, generate, pointers, saved   # noqa: E402
+from switcheroo.art import paint_desktop   # noqa: E402
 from switcheroo.color import contrast, from_oklab, oklab, rgb   # noqa: E402
 from switcheroo.looks import LOOKS, Choice, dock_height, palette   # noqa: E402
 
@@ -200,6 +202,21 @@ class Files(unittest.TestCase):
         chimes.save_theme("macos", folder, "Test")
         with wave.open(str(folder / "stereo/bell-window-system.wav")) as f:
             self.assertEqual((f.getframerate(), f.getsampwidth()), (44100, 2))
+
+    def test_preview_shows_each_drawer(self):
+        app = QGuiApplication.instance() or QGuiApplication(["test"])
+        for look in LOOKS:
+            for mode in ("light", "dark"):
+                pictures = []
+                for drawer in (False, True):
+                    img = QImage(480, 300, QImage.Format.Format_RGB32)
+                    img.fill(0)
+                    p = QPainter(img)
+                    paint_desktop(p, QRectF(0, 0, 480, 300), look, palette(Choice(look.id, mode)), drawer=drawer)
+                    p.end()
+                    pictures.append(img)
+                self.assertNotEqual(*pictures)
+        del app
 
     def test_wrong_desktop_is_explained(self):
         def check(**env):

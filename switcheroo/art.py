@@ -369,7 +369,229 @@ def _window(p, look, pal, box, k, title):
     p.restore()
 
 
-def paint_desktop(p, rect, look, pal, title="Files", wallpaper=True, dock=100):
+class _Drawer:
+    """Draws the app drawer. Each method matches a layout in drawer/contents/ui."""
+
+    def __init__(self, p, look, pal, screen, area, k):
+        self.p, self.look, self.pal, self.screen, self.area, self.k = p, look, pal, screen, area, k
+        self.back, self.ink = QColor(pal["panel"]), QColor(pal["panel_fg"])
+        self.icon_round = {"win10": .08, "winxp": .12, "pixel": .5}.get(look.id, .26)
+
+    def soft(self, alpha, color=None):
+        c = QColor(color or self.ink)
+        c.setAlphaF(alpha)
+        return c
+
+    def box(self, x, y, w, h, color, r=0.0, border=None):
+        self.p.setPen(QPen(border, max(.7, self.k)) if border else Qt.PenStyle.NoPen)
+        self.p.setBrush(color)
+        self.p.drawRoundedRect(QRectF(x, y, w, h), r, r)
+        self.p.setPen(Qt.PenStyle.NoPen)
+
+    def shadow(self, x, y, w, h, r):
+        for i in range(8):
+            self.box(x - i * self.k, y - i * self.k * .5, w + 2 * i * self.k, h + 1.5 * i * self.k, QColor(0, 0, 0, 10), r + i * self.k)
+
+    def words(self, x, y, w, color=None, alpha=.7, h=4.5):
+        """A line that stands for text, centred on y."""
+        h *= self.k
+        self.box(x, y - h / 2, w, h, self.soft(alpha, color), h / 2)
+
+    def icon(self, x, y, size, n, r=None):
+        self.box(x, y, size, size, QColor(TILES[(n * 5 + n // 6 * 2) % len(TILES)]), size * (self.icon_round if r is None else r))
+
+    def app(self, cx, y, size, n, color=None):
+        """An icon with its name below."""
+        self.icon(cx - size / 2, y, size, n)
+        w = size * (.75 + .12 * (n * 7 % 4))
+        self.words(cx - w / 2, y + size + 8 * self.k, w, color)
+
+    def grid(self, x, y, w, h, cols, rows, size, color=None, first=0):
+        for i in range(cols * rows):
+            self.app(x + (i % cols + .5) * w / cols, y + i // cols * h / rows + (h / rows - size - 12 * self.k) / 2, size, first + i, color)
+
+    def search(self, x, y, w, h, r=None, color=None):
+        color = QColor(color or self.ink)
+        self.box(x, y, w, h, self.soft(.08, color), h / 2 if r is None else r, self.soft(.22, color))
+        self.p.setPen(QPen(self.soft(.8, color), max(.8, 1.4 * self.k)))
+        self.p.setBrush(Qt.BrushStyle.NoBrush)
+        c, s = QPointF(x + 15 * self.k, y + h / 2 - self.k), 3.6 * self.k
+        self.p.drawEllipse(c, s, s)
+        self.p.drawLine(c + QPointF(s * .7, s * .7), c + QPointF(s * 1.6, s * 1.6))
+        self.p.setPen(Qt.PenStyle.NoPen)
+        self.words(x + 27 * self.k, y + h / 2, min(w * .35, 110 * self.k), color, .45)
+
+    def paint(self):
+        getattr(self, {"win11": "start11", "win10": "start10", "winxp": "startxp", "ipad": "library",
+                       "pixel": "sheet", "popos": "floating"}.get(self.look.id, "pages"))()
+
+    def start11(self):
+        k, a = self.k, self.area
+        w, h = 470 * k, min(430 * k, a.height() - 20 * k)
+        x, y, pad = a.center().x() - w / 2, a.bottom() - h - 10 * k, 22 * k
+        self.shadow(x, y, w, h, 9 * k)
+        self.box(x, y, w, h, self.back, 9 * k, self.soft(.18))
+        self.search(x + pad, y + pad * .8, w - 2 * pad, 26 * k)
+        top = y + pad * .8 + 46 * k
+        self.words(x + pad * 1.4, top, 46 * k, alpha=.9)
+        self.box(x + w - pad - 58 * k, top - 10 * k, 58 * k, 20 * k, self.soft(.07), 5 * k)
+        self.words(x + w - pad - 46 * k, top, 34 * k)
+        foot, rows = 42 * k, h * .40
+        self.grid(x + pad, top + 12 * k, w - 2 * pad, rows, 6, 3, 23 * k)
+        low = top + 12 * k + rows + 14 * k
+        self.words(x + pad * 1.4, low, 78 * k, alpha=.9)
+        for i in range(4):
+            cx, cy = x + pad * 1.4 + i % 2 * (w / 2 - pad), low + (16 + i // 2 * 28) * k
+            if cy + 20 * k < y + h - foot:
+                self.icon(cx, cy, 18 * k, i + 3)
+                self.words(cx + 27 * k, cy + 6 * k, (70 + i * 9) * k)
+                self.words(cx + 27 * k, cy + 14 * k, 48 * k, alpha=.4, h=3.5)
+        self.box(x + k, y + h - foot, w - 2 * k, foot - k, self.soft(.05), 8 * k)
+        self.box(x + pad * 1.5, y + h - foot / 2 - 8 * k, 16 * k, 16 * k, self.soft(.55), 8 * k)
+        self.words(x + pad * 1.5 + 25 * k, y + h - foot / 2, 54 * k)
+        self.power(x + w - pad * 1.9, y + h - foot / 2)
+
+    def power(self, x, y, color=None):
+        s = 5 * self.k
+        self.p.setPen(QPen(self.soft(.85, color), max(.8, 1.5 * self.k)))
+        self.p.setBrush(Qt.BrushStyle.NoBrush)
+        self.p.drawArc(QRectF(x - s, y - s, 2 * s, 2 * s), 125 * 16, 290 * 16)
+        self.p.drawLine(QPointF(x, y - s * 1.2), QPointF(x, y - s * .1))
+        self.p.setPen(Qt.PenStyle.NoPen)
+
+    def start10(self):
+        k, a = self.k, self.area
+        w, h = 520 * k, min(430 * k, a.height() - 16 * k)
+        x, y = a.left(), a.bottom() - h
+        self.box(x, y, w, h, self.back)
+        for i in range(4):
+            self.box(x + 12 * k, y + h - (148 - i * 31) * k, 13 * k, 13 * k, self.soft(.6), (6.5 if i == 0 else 2) * k)
+        self.power(x + 18.5 * k, y + h - 17 * k)
+        row, yy = 27 * k, y + 18 * k
+        for i in range(40):
+            if yy > y + h - 56 * k:
+                break
+            if i % 4 == 0:
+                self.words(x + 50 * k, yy, 8 * k, alpha=.9, h=6)
+            else:
+                self.icon(x + 49 * k, yy - 9 * k, 18 * k, i)
+                self.words(x + 78 * k, yy, (56 + i * 23 % 48) * k)
+            yy += row
+        self.search(x + 44 * k, y + h - 32 * k, 178 * k, 25 * k, 0)
+        tx, ts = x + 238 * k, (w - 250 * k) / 3
+        for i in range(8):
+            cx, cy = tx + i % 3 * ts, y + 12 * k + i // 3 * ts
+            self.box(cx + k, cy + k, ts - 3 * k, ts - 3 * k, QColor(self.pal["accent"]))
+            self.box(cx + ts * .33, cy + ts * .21, ts * .32, ts * .32, self.soft(.92, self.pal["accent_fg"]), 2 * k)
+            self.words(cx + ts * .2, cy + ts * .78, ts * .55, self.pal["accent_fg"], .9)
+
+    def startxp(self):
+        k, a, dark = self.k, self.area, self.pal["dark"]
+        w, h = 330 * k, min(390 * k, a.height() - 14 * k)
+        x, y, head, foot = a.left(), a.bottom() - h, 48 * k, 34 * k
+        paper = QColor("#25272d" if dark else "#ffffff")
+        side = QColor(mix(paper.name(), self.pal["panel"], .55 if dark else .22))
+        text, light = "#f0f0f0" if dark else "#1b1b1b", lighten(self.pal["panel"], .08)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(x, y, w, h + 10 * k), 7 * k, 7 * k)
+        self.p.save()
+        self.p.setClipRect(QRectF(x, y, w, h), Qt.ClipOperation.IntersectClip)
+        self.p.fillPath(path, self.back)
+        self.p.setClipPath(path, Qt.ClipOperation.IntersectClip)
+        self.p.fillRect(QRectF(x, y, w, head), _grad(0, y, 0, y + head, light, self.pal["panel"], light))
+        self.p.restore()
+        self.box(x + 8 * k, y + 7 * k, 34 * k, 34 * k, paper, 4 * k, QColor("#ffffff"))
+        self.box(x + 19 * k, y + 14 * k, 12 * k, 12 * k, self.soft(.6, text), 6 * k)
+        self.box(x + 15 * k, y + 28 * k, 20 * k, 9 * k, self.soft(.6, text), 4 * k)
+        self.words(x + 54 * k, y + head / 2, 82 * k, alpha=.95, h=8)
+        self.box(x, y + head, w, 2 * k, QColor("#e78f2f"))
+        mid, body = x + w * .54, h - head - foot - 2 * k
+        top = y + head + 2 * k
+        self.box(x + k, top, w * .54 - k, body, paper)
+        self.box(mid, top, w * .46 - k, body, side)
+        step = (body - 62 * k) / 7
+        for i in range(7):
+            self.icon(x + 12 * k, top + 5 * k + i * step, min(22 * k, step * .8), i)
+            self.words(x + 43 * k, top + 5 * k + i * step + min(22 * k, step * .8) / 2, (54 + i * 17 % 40) * k, text)
+        self.box(x + 10 * k, top + body - 56 * k, w * .54 - 20 * k, max(.7, k), self.soft(.2, text))
+        self.words(x + w * .27 - 36 * k, top + body - 42 * k, 72 * k, text, .9)
+        self.search(x + 10 * k, top + body - 29 * k, w * .54 - 20 * k, 21 * k, 2 * k, text)
+        for i in range(6):
+            yy = top + (16 + i * 27 + (8 if i > 3 else 0)) * k
+            self.icon(mid + 10 * k, yy - 8 * k, 16 * k, i + 2)
+            self.words(mid + 34 * k, yy, (62 + i * 13 % 30) * k, text)
+        for i, color in enumerate(("#e7a33a", "#d8492b")):
+            bx = x + w - (186 - i * 78) * k
+            self.box(bx, y + h - foot / 2 - 7 * k, 14 * k, 14 * k, QColor(color), 3 * k)
+            self.words(bx + 20 * k, y + h - foot / 2, (44 if i == 0 else 74) * k, alpha=.9)
+
+    def pages(self):   # macOS and Ubuntu
+        k, s, mac = self.k, self.screen, self.look.id == "macos"
+        white = "#ffffff"
+        w = (190 if mac else 260) * k
+        self.search(s.center().x() - w / 2, s.top() + 26 * k, w, (24 if mac else 30) * k, 5 * k if mac else None, white)
+        cols, rows = (7, 5) if mac else (8, 4)
+        top = s.top() + 68 * k
+        h = s.bottom() - 42 * k - top
+        self.grid(s.left() + s.width() * .08, top, s.width() * .84, h, cols, rows, min(h / rows * .52, 54 * k), white)
+        for i in range(3):
+            self.box(s.center().x() + (i - 1) * 16 * k - 3 * k, s.bottom() - 26 * k, 6 * k, 6 * k, self.soft(1 if i == 0 else .4, white), 3 * k)
+
+    def library(self):   # iPad
+        k, s, white = self.k, self.screen, "#ffffff"
+        self.search(s.center().x() - s.width() * .25, s.top() + 22 * k, s.width() * .5, 30 * k, 9 * k, white)
+        top, cols, rows = s.top() + 66 * k, 4, 2
+        cell = min((s.bottom() - top) / rows, s.width() * .84 / cols)
+        size = cell - 34 * k
+        for i in range(cols * rows):
+            x = s.center().x() + (i % cols - cols / 2) * cell * 1.1 + (cell * 1.1 - size) / 2
+            y = top + i // cols * cell + 4 * k
+            self.box(x, y, size, size, self.soft(.2, white), size * .19)
+            small, gap = size * .36, size * .09
+            for j in range(4):
+                ix, iy = x + gap * 1.1 + j % 2 * (small + gap), y + gap * 1.1 + j // 2 * (small + gap)
+                if j < 3:
+                    self.icon(ix, iy, small, i * 3 + j)
+                else:
+                    for m in range(4):
+                        self.icon(ix + m % 2 * small * .53, iy + m // 2 * small * .53, small * .45, i + m + 2)
+            self.words(x + size * .25, y + size + 11 * k, size * .5, white, .85)
+
+    def sheet(self):   # Pixel
+        k, s = self.k, self.screen
+        w, y = s.width() * .86, s.top() + 34 * k
+        x, r = s.center().x() - w / 2, 22 * k
+        self.box(x, y, w, s.bottom() - y + r, self.back, r)
+        self.box(s.center().x() - 14 * k, y + 9 * k, 28 * k, 3 * k, self.soft(.4), 1.5 * k)
+        self.search(x + 30 * k, y + 24 * k, w - 60 * k, 38 * k)
+        top, row, size = y + 72 * k, 76 * k, 40 * k
+        self.grid(x + 24 * k, top, w - 48 * k, row, 7, 1, size, first=3)
+        self.box(x + 24 * k, top + row + 2 * k, w - 48 * k, max(.7, k), self.soft(.15))
+        self.grid(x + 24 * k, top + row + 8 * k, w - 48 * k, row * 6, 7, 6, size, first=9)
+
+    def floating(self):   # Pop!_OS
+        k, s = self.k, self.screen
+        w, h = s.width() * .84, s.height() * .78
+        x, y = s.center().x() - w / 2, s.center().y() - h / 2
+        self.box(x, y, w, h, self.back, 13 * k, self.soft(.2))
+        self.search(s.center().x() - 120 * k, y + 18 * k, 240 * k, 27 * k)
+        tabs = 58 * k
+        self.grid(x + 18 * k, y + 54 * k, w - 36 * k, h - 54 * k - tabs - 8 * k, 7, 3, min(46 * k, h * .11))
+        self.box(x + 18 * k, y + h - tabs - 6 * k, w - 36 * k, max(.7, k), self.soft(.15))
+        n, cell = 8, min(84 * k, (w - 40 * k) / 8)
+        for i in range(n):
+            cx = s.center().x() + (i - n / 2) * cell
+            if i == 0:
+                self.box(cx + 2 * k, y + h - tabs, cell - 4 * k, tabs - 8 * k, self.soft(.35, self.pal["accent"]), 8 * k)
+            self.box(cx + cell / 2 - 8 * k, y + h - tabs + 10 * k, 16 * k, 16 * k, self.soft(.7), 4 * k)
+            self.words(cx + cell * .24, y + h - tabs + 37 * k, cell * .52, h=4)
+
+
+# What lies over the wallpaper behind the drawers that fill the screen. Matches main.qml.
+VEILS = {"macos": "#8c14141e", "ipad": "#80202433", "pixel": "#59000000", "ubuntu": "#f0262626", "popos": "#59000000"}
+
+
+def paint_desktop(p, rect, look, pal, title="Files", wallpaper=True, dock=100, drawer=False):
     """A small working picture of the look. Sizes match a 1280 pixel wide screen."""
     k = rect.width() / 1280 * 1.35
     p.save()
@@ -379,6 +601,14 @@ def paint_desktop(p, rect, look, pal, title="Files", wallpaper=True, dock=100):
     else:
         p.fillRect(rect, QColor(mix(pal["window"], pal["text"], .25)))
     p.setPen(Qt.PenStyle.NoPen)
+    if drawer:
+        p.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+        veil = VEILS.get(look.id)
+        if veil:   # these cover the taskbar too
+            p.fillRect(rect, QColor(veil))
+        _Drawer(p, look, pal, rect, rect if veil else _bar(p, look, pal, rect, k, dock), k).paint()
+        p.restore()
+        return
     area = _bar(p, look, pal, rect, k, dock)
     w, h = area.width() * .56, min(area.height() * .74, 340 * k)
     _window(p, look, pal, QRectF(area.center().x() - w / 2, area.center().y() - h / 2, w, h), k, title)

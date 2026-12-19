@@ -23,13 +23,15 @@ class Preview(QWidget):
     def __init__(self):
         super().__init__()
         self.choice, self.pal, self.wallpaper, self.dock, self.cache = Choice(), palette(Choice()), True, 100, None
+        self.drawer = False
         self.setMinimumSize(480, 300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
-    def show_choice(self, choice, pal, wallpaper, dock):
+    def show_choice(self, choice, pal, wallpaper, dock, drawer):
+        self.drawer = drawer
         self.choice, self.pal, self.wallpaper, self.dock, self.cache = choice, pal, wallpaper, dock, None
         look = BY_ID[choice.look]
-        self.setAccessibleName(f"Preview of {look.name}, {'light by day, dark at night' if choice.auto else choice.mode}")
+        self.setAccessibleName(f"Preview of {look.name}{' with the app drawer open' if drawer else ''}, {'light by day, dark at night' if choice.auto else choice.mode}")
         self.update()
 
     def resizeEvent(self, _):
@@ -70,7 +72,7 @@ class Preview(QWidget):
         name = engine.installed_font(look.fonts)
         if name:
             p.setFont(QFont(name))
-        paint_desktop(p, r, look, pal, look.name, self.wallpaper, self.dock)
+        paint_desktop(p, r, look, pal, look.name, self.wallpaper, self.dock, self.drawer)
         p.end()
         return picture
 
@@ -210,6 +212,10 @@ class Window(QWidget):
         tab_row.addSpacing(12)
         tab_row.addWidget(self.second)
         tab_row.addStretch()
+
+        self.peek = QPushButton("Show app drawer", checkable=True, objectName="peek")
+        self.peek.toggled.connect(lambda: self.loading or self.refresh())
+        tab_row.addWidget(self.peek)
 
         self.preview = Preview()
         self.looks, grid = QButtonGroup(self), QGridLayout()
@@ -640,8 +646,13 @@ class Window(QWidget):
         options = self.state["options"]
         self.dock.setValue(options["dock"])
         self.dock.setEnabled(self.tab == 0 and options["panel"])
+        has_drawer = self.tab == 0 and options["panel"] and options["drawer"]
+        self.peek.setEnabled(has_drawer)
+        self.peek.setVisible(self.tab == 0)   # Desktop 2 has Desktop 1's drawer
+        self.peek.setToolTip("" if has_drawer else "Tick App drawer under Also change first")
         # Desktop 2 keeps Desktop 1's taskbar, and an unchanged taskbar is not resized.
-        self.preview.show_choice(choice, pal, options["wallpaper"], options["dock"] if options["panel"] else 100)
+        self.preview.show_choice(choice, pal, options["wallpaper"], options["dock"] if options["panel"] else 100,
+                                 self.peek.isChecked() and has_drawer)
         self.dress(pal, BY_ID[choice.look])
         self.loading = False
 
@@ -684,9 +695,9 @@ class Window(QWidget):
             QPushButton:hover, QToolButton:hover {{ background: {hover}; }}
             QPushButton:focus, QToolButton:focus {{ border: 2px solid {p['accent']}; padding: 6px 13px; }}
             QPushButton:disabled, QToolButton:disabled, QCheckBox:disabled {{ color: {mix(p['text'], p['window'], .5)}; }}
-            QPushButton#mode:checked, QPushButton#tab:checked, QPushButton#primary {{
+            QPushButton#mode:checked, QPushButton#tab:checked, QPushButton#peek:checked:enabled, QPushButton#primary {{
                 background: {p['accent']}; color: {p['accent_fg']}; border-color: {p['accent']}; }}
-            QPushButton#mode:checked:focus, QPushButton#tab:checked:focus, QPushButton#primary:focus {{ border-color: {p['text']}; }}
+            QPushButton#mode:checked:focus, QPushButton#tab:checked:focus, QPushButton#peek:checked:focus, QPushButton#primary:focus {{ border-color: {p['text']}; }}
             QPushButton#primary {{ font-weight: 600; padding: 10px; }}
             QPushButton#primary:disabled {{ background: {p['button']}; color: {p['muted']}; border-color: {p['border']}; }}
             QToolButton::menu-indicator {{ image: none; }}
