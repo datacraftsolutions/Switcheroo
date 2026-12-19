@@ -50,32 +50,34 @@ MouseArea {
         Kirigami.Theme.inherit: false
         Kirigami.Theme.textColor: tile.ink
         x: tile.row ? 12 : (tile.width - width) / 2
-        y: tile.row ? (tile.height - height) / 2 : Math.max(6, (tile.height - height - name.height - 8) / 2)
+        y: tile.row ? (tile.height - height) / 2 : Math.max(6, (tile.height - height - labels.height - 8) / 2)
     }
-    Text {
-        id: name
+    Column {   // keeps the texts together, so neither has to work out its place from its own height
+        id: labels
         anchors.left: tile.row ? icon.right : parent.left
         anchors.right: parent.right
         anchors.leftMargin: tile.row ? 12 : 4
         anchors.rightMargin: 4
-        y: tile.row ? (tile.height - height - (sub.visible ? sub.height : 0)) / 2 : icon.y + icon.height + 8
-        text: tile.model.display || ""
-        color: tile.ink
-        font: Kirigami.Theme.defaultFont
-        elide: Text.ElideRight
-        maximumLineCount: tile.row ? 1 : tile.lines
-        wrapMode: tile.lines > 1 ? Text.Wrap : Text.NoWrap
-        horizontalAlignment: tile.row ? Text.AlignLeft : Text.AlignHCenter
-        textFormat: Text.PlainText
-    }
-    Text {
-        id: sub
-        visible: tile.row && tile.note && text !== ""
-        anchors.left: name.left; anchors.right: name.right; anchors.top: name.bottom
-        text: tile.model.description || ""
-        color: Qt.alpha(tile.ink, 0.7)
-        font: Kirigami.Theme.smallFont
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
+        y: tile.row ? (tile.height - height) / 2 : icon.y + icon.height + 8
+        Text {
+            width: parent.width
+            text: tile.model.display || ""
+            color: tile.ink
+            font: Kirigami.Theme.defaultFont
+            elide: Text.ElideRight
+            maximumLineCount: tile.row ? 1 : tile.lines
+            wrapMode: tile.lines > 1 ? Text.Wrap : Text.NoWrap
+            horizontalAlignment: tile.row ? Text.AlignLeft : Text.AlignHCenter
+            textFormat: Text.PlainText
+        }
+        Text {
+            visible: tile.row && tile.note && text !== ""
+            width: parent.width
+            text: tile.model.description || ""
+            color: Qt.alpha(tile.ink, 0.7)
+            font: Kirigami.Theme.smallFont
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+        }
     }
 }

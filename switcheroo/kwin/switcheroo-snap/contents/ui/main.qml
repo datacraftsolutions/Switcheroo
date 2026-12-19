@@ -72,11 +72,25 @@ Item {
         }
     }
     function watch(window) {
-        if (!window.normalWindow) return;
-        window.interactiveMoveResizeStarted.connect(() => root.begin(window));
-        window.interactiveMoveResizeStepped.connect(() => root.step(window));
-        window.interactiveMoveResizeFinished.connect(() => root.finish(window));
-        window.closed.connect(() => { delete root.sizes[String(window.internalId)]; if (root.dragged === window) { root.dragged = null; root.showing = false; } });
+        if (window.normalWindow) follower.createObject(root, { window: window });
+    }
+    // These belong to this item, so they stop with it. Functions connected by hand would stay attached
+    // to every open window after the script is turned off, and fail each time one is moved.
+    Component {
+        id: follower
+        Connections {
+            id: link
+            required property var window
+            target: window
+            function onInteractiveMoveResizeStarted() { root.begin(link.window); }
+            function onInteractiveMoveResizeStepped() { root.step(link.window); }
+            function onInteractiveMoveResizeFinished() { root.finish(link.window); }
+            function onClosed() {
+                delete root.sizes[String(link.window.internalId)];
+                if (root.dragged === link.window) { root.dragged = null; root.showing = false; }
+                link.destroy();
+            }
+        }
     }
     Component.onCompleted: {
         popup = maker.createObject(null);
