@@ -1,5 +1,5 @@
 """Switcheroo: make a KDE Plasma desktop look like another operating system."""
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 
 def desktop_entry(command, icon):

@@ -1,15 +1,17 @@
 """Applies a look, and puts everything back."""
+import fcntl
 import json
 import os
 import re
 import shutil
 import subprocess
 import time
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from . import generate
-from .looks import BAR_HEIGHT, BY_ID, DOCK_MAX, DOCK_MIN, Choice, dock_height, palette
+from . import daylight, generate
+from .looks import BAR_HEIGHT, BY_ID, DOCK_MAX, DOCK_MIN, Choice, dock_height, in_mode, palette
 
 HOME = Path.home()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
@@ -31,7 +33,8 @@ CONFIG_FILES = [
 APPLETS = "plasma-org.kde.plasma.desktop-appletsrc"
 GSETTINGS = [("org.gnome.desktop.interface", k) for k in
              ("color-scheme", "gtk-theme", "icon-theme", "font-name", "document-font-name")]
-DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, panel=True, drawer=True, dock=100)   # dock is a percentage
+DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, panel=True, drawer=True, dock=100,   # dock is a percentage
+                       schedule="sun", dark_from="19:00", dark_until="07:00")   # for looks that follow the time of day
 
 
 class SwitcherooError(Exception):
@@ -132,11 +135,21 @@ def load_state():
         for k, v in saved["options"].items():
             if k == "dock":
                 state["options"][k] = max(DOCK_MIN, min(DOCK_MAX, int(v)))
+            elif k == "schedule":
+                state["options"][k] = "times" if v == "times" else "sun"
+            elif k in ("dark_from", "dark_until"):
+                daylight.minutes(v)   # raises an error unless it is a time
+                state["options"][k] = v
             elif k in DEFAULT_OPTIONS:
                 state["options"][k] = bool(v)
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return state
+
+
+def needs_watcher(state):
+    one, two = state["desktops"]
+    return bool(two or one["auto"])
 
 
 def save_state(state):
@@ -168,7 +181,8 @@ def ensure_second_desktop():
 
 def choice_for(state, index):
     second = state["desktops"][1]
-    return Choice(**(second if index == 1 and second else state["desktops"][0]))
+    choice = Choice(**(second if index == 1 and second else state["desktops"][0]))
+    return in_mode(choice, "dark" if daylight.is_dark(state["options"]) else "light") if choice.auto else choice
 
 
 # --- Snapshots ------------------------------------------------------------------------------------
@@ -262,7 +276,8 @@ def clean_generated(state):
     text = " ".join((s / "config" / f).read_text(errors="ignore") for s in snapshots()
                     for f in ("kdeglobals", "plasmarc", "kwinrc", APPLETS) if (s / "config" / f).is_file())
     keep = set(re.findall(r"switcheroo-[a-z0-9]+-(?:light|dark)-[0-9a-f]{6}", text))
-    keep |= {Choice(**d).key for d in state["desktops"] if d}
+    keep |= {in_mode(Choice(**d), mode).key for d in state["desktops"] if d
+             for mode in (("light", "dark") if d["auto"] else (d["mode"],))}
     for folder in ("color-schemes", "aurorae/themes", "plasma/desktoptheme", "switcheroo/wallpapers"):
         for p in (DATA / folder).glob("switcheroo-*"):
             if p.name.split(".")[0] not in keep:
@@ -271,6 +286,11 @@ def clean_generated(state):
 
 def restore(folder, say=lambda s: None):
     """Put back a snapshot. Live tools run first, then the exact files."""
+    with lock():
+        return _restore(folder, say)
+
+
+def _restore(folder, say):
     info = json.loads((folder / "snapshot.json").read_text())
     saved = folder / "config"
     problems = []
@@ -445,6 +465,9 @@ def show(choice, options, include_panel, say=lambda s: None):
         if kread("kdeglobals", "KDE", "widgetStyle").lower() != "breeze":
             kwrite("kdeglobals", "KDE", "widgetStyle", "Breeze")
             notify_apps(2)
+        # KDE can change its own theme at night, which would undo this look.
+        if kread("kdeglobals", "KDE", "AutomaticLookAndFeel") == "true":
+            kwrite("kdeglobals", "KDE", "AutomaticLookAndFeel", "false")
         run("plasma-apply-colorscheme", key)
     step("Coloring apps", colors)
 
@@ -456,7 +479,11 @@ def show(choice, options, include_panel, say=lambda s: None):
         kwin_reload()
     step("Drawing window borders", frames)
 
-    step("Styling the taskbar", lambda: run("plasma-apply-desktoptheme", key))
+    def taskbar():
+        run("plasma-apply-desktoptheme", key)
+        plasma_script("panels().forEach(function(p){p.widgets('org.switcheroo.drawer').forEach(function(w){"
+                      f"w.currentConfigGroup=['General'];w.writeConfig('dark',{json.dumps(dark)});w.reloadConfig()}})}})")
+    step("Styling the taskbar", taskbar)
 
     if options["wallpaper"]:
         def paper():
@@ -494,8 +521,27 @@ def show(choice, options, include_panel, say=lambda s: None):
     return problems
 
 
+@contextmanager
+def lock(wait=True):
+    """Only one Switcheroo changes the desktop at a time. Gives False if it is busy and wait is off."""
+    path = DATA / "switcheroo/lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
 def apply(state, say=lambda s: None):
     """Save the current desktop, then apply the user's choices."""
+    with lock():
+        return _apply(state, say)
+
+
+def _apply(state, say):
     for tool in ("plasma-apply-colorscheme", "kwriteconfig6", "busctl"):
         if not shutil.which(tool):
             raise SwitcherooError(f"Switcheroo needs KDE Plasma 6, and {tool} is missing")
@@ -526,11 +572,12 @@ def apply(state, say=lambda s: None):
 
 
 def sync_watcher(state):
-    """The watcher runs only while Desktop 2 has its own look. It stops by itself otherwise."""
-    if not state["desktops"][1]:
+    """The watcher runs only while Desktop 2 has its own look or a look follows the time of day.
+    It stops by itself otherwise."""
+    if not needs_watcher(state):
         AUTOSTART.unlink(missing_ok=True)
         return
-    write(AUTOSTART, "[Desktop Entry]\nType=Application\nName=Switcheroo desktop switcher\n"
+    write(AUTOSTART, "[Desktop Entry]\nType=Application\nName=Switcheroo automatic changes\n"
                      f'TryExec={PROJECT / "switcheroo.sh"}\n'   # ignored once Switcheroo is removed
                      f'Exec="{PROJECT / "switcheroo.sh"}" watch\nOnlyShowIn=KDE;\nNoDisplay=true\n')
     subprocess.Popen([str(PROJECT / "switcheroo.sh"), "watch"], start_new_session=True,

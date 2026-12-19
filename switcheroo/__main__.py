@@ -16,6 +16,9 @@ def main():
     a = sub.add_parser("apply", help="apply a look")
     a.add_argument("look")
     a.add_argument("--dark", action="store_true")
+    a.add_argument("--auto", action="store_true", help="dark at night, light by day")
+    a.add_argument("--dark-from", metavar="TIME", help="with --auto: a time such as 19:30 instead of sunset")
+    a.add_argument("--dark-until", metavar="TIME", help="with --auto: a time such as 7:00 instead of sunrise")
     a.add_argument("--accent", help="color such as #3a7bd5")
     a.add_argument("--shade", type=int, default=0, help="-100 darker to 100 lighter")
     a.add_argument("--tint", type=int, default=0, help="0 neutral to 100 tinted")
@@ -35,7 +38,7 @@ def main():
         print(f"Added to the app menu: {entry}")
         return 0
     from PyQt6.QtGui import QGuiApplication
-    from . import engine
+    from . import daylight, engine
     from .looks import DOCK_MAX, DOCK_MIN, Choice
     app = QGuiApplication(sys.argv[:1])   # needed to paint wallpapers
     try:
@@ -44,7 +47,14 @@ def main():
                 raise engine.SwitcherooError(engine.wrong_desktop())
             state = engine.load_state()
             state["desktops"][args.desktop - 1] = asdict(Choice(
-                args.look, "dark" if args.dark else "light", args.accent, args.shade, args.tint))
+                args.look, "dark" if args.dark else "light", args.accent, args.shade, args.tint, args.auto))
+            if bool(args.dark_from) != bool(args.dark_until):
+                raise ValueError("Use --dark-from and --dark-until together")
+            if args.dark_from:
+                state["options"].update(schedule="times", dark_from=args.dark_from, dark_until=args.dark_until)
+                daylight.dark_hours(state["options"])   # raises an error unless both are times
+            elif args.auto:
+                state["options"]["schedule"] = "sun"
             if args.dock is not None:
                 state["options"]["dock"] = max(DOCK_MIN, min(DOCK_MAX, args.dock))
             problems = engine.apply(state, print)

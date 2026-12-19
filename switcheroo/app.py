@@ -2,16 +2,16 @@
 import sys
 from dataclasses import asdict
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import QLocale, QPointF, QRectF, QSize, Qt, QThread, QTime, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QGridLayout,
                              QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
-                             QToolButton, QVBoxLayout, QWidget)
+                             QTimeEdit, QToolButton, QVBoxLayout, QWidget)
 
-from . import engine
+from . import daylight, engine
 from .art import paint_desktop
 from .color import mix
-from .looks import BY_ID, DOCK_MAX, DOCK_MIN, LOOKS, Choice, palette
+from .looks import BY_ID, DOCK_MAX, DOCK_MIN, LOOKS, Choice, in_mode, palette
 
 ACCENTS = (("Blue", "#1f6fd6"), ("Teal", "#0f8b8d"), ("Green", "#3f8f3a"), ("Olive", "#8a8a2c"),
            ("Orange", "#e0662a"), ("Red", "#c9353f"), ("Pink", "#cf4a8b"), ("Purple", "#7a55c7"))
@@ -29,7 +29,7 @@ class Preview(QWidget):
     def show_choice(self, choice, pal, wallpaper, dock):
         self.choice, self.pal, self.wallpaper, self.dock, self.cache = choice, pal, wallpaper, dock, None
         look = BY_ID[choice.look]
-        self.setAccessibleName(f"Preview of {look.name}, {choice.mode}")
+        self.setAccessibleName(f"Preview of {look.name}, {'light by day, dark at night' if choice.auto else choice.mode}")
         self.update()
 
     def resizeEvent(self, _):
@@ -38,24 +38,41 @@ class Preview(QWidget):
     def paintEvent(self, _):
         if self.cache is None:
             ratio = self.devicePixelRatioF()
-            self.cache = QPixmap(self.size() * ratio)
-            self.cache.setDevicePixelRatio(ratio)
-            self.cache.fill(Qt.GlobalColor.transparent)
-            p = QPainter(self.cache)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
             w = min(self.width(), self.height() * 1.6)
             h = w / 1.6
             r = QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h)
-            clip = QPainterPath()
-            clip.addRoundedRect(r, 10, 10)
-            p.setClipPath(clip)
-            look = BY_ID[self.choice.look]
-            name = engine.installed_font(look.fonts)
-            if name:
-                p.setFont(QFont(name))
-            paint_desktop(p, r, look, self.pal, look.name, self.wallpaper, self.dock)
-            p.end()
+            if self.choice.auto:   # day on one side, night on the other
+                day, night = (self.paint_mode(palette(in_mode(self.choice, m)), r, ratio) for m in ("light", "dark"))
+                half = QPainterPath(QPointF(r.left() + r.width() * .58, r.top()))
+                for x, y in ((r.right(), r.top()), (r.right(), r.bottom()), (r.left() + r.width() * .42, r.bottom())):
+                    half.lineTo(x, y)
+                half.closeSubpath()
+                p = QPainter(day)
+                p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                p.setClipPath(half)
+                p.drawPixmap(0, 0, night)
+                p.end()
+                self.cache = day
+            else:
+                self.cache = self.paint_mode(self.pal, r, ratio)
         QPainter(self).drawPixmap(0, 0, self.cache)
+
+    def paint_mode(self, pal, r, ratio):
+        picture = QPixmap(self.size() * ratio)
+        picture.setDevicePixelRatio(ratio)
+        picture.fill(Qt.GlobalColor.transparent)
+        p = QPainter(picture)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        clip = QPainterPath()
+        clip.addRoundedRect(r, 10, 10)
+        p.setClipPath(clip)
+        look = BY_ID[self.choice.look]
+        name = engine.installed_font(look.fonts)
+        if name:
+            p.setFont(QFont(name))
+        paint_desktop(p, r, look, pal, look.name, self.wallpaper, self.dock)
+        p.end()
+        return picture
 
 
 class LookButton(QAbstractButton):
@@ -194,11 +211,42 @@ class Window(QWidget):
         # Right: adjustments
         self.modes, mode_row = QButtonGroup(self), QHBoxLayout()
         mode_row.setSpacing(4)
-        for i, name in enumerate(("Light", "Dark")):
+        for i, name in enumerate(("Light", "Dark", "Auto")):
             b = QPushButton(name, checkable=True, objectName="mode")
             self.modes.addButton(b, i)
             mode_row.addWidget(b)
-        self.modes.idClicked.connect(lambda i: self.change(mode=("light", "dark")[i]))
+        self.modes.idClicked.connect(self.pick_mode)
+
+        # Shown for Auto only: follow the sun, or fixed times
+        self.schedules, kind = QButtonGroup(self), QHBoxLayout()
+        kind.setSpacing(4)
+        for i, name in enumerate(("Sunset", "Set times")):
+            b = QPushButton(name, checkable=True, objectName="mode")
+            self.schedules.addButton(b, i)
+            kind.addWidget(b)
+        self.schedules.idClicked.connect(lambda i: self.change_option("schedule", ("sun", "times")[i]))
+        self.times, clocks = QWidget(), QGridLayout()
+        self.clocks = {}
+        for i, (key, text) in enumerate((("dark_from", "Dark from"), ("dark_until", "Until"))):
+            edit = QTimeEdit(buttonSymbols=QTimeEdit.ButtonSymbols.NoButtons)
+            edit.setDisplayFormat(QLocale().timeFormat(QLocale.FormatType.ShortFormat))
+            edit.setAccessibleName(("Dark from", "Dark until")[i])
+            edit.setKeyboardTracking(False)
+            edit.timeChanged.connect(lambda t, k=key: self.change_option(k, t.toString("HH:mm")))
+            self.clocks[key] = edit
+            clocks.addWidget(QLabel(text, objectName="note"), 0, i)
+            clocks.addWidget(edit, 1, i)
+        clocks.setContentsMargins(0, 0, 0, 0)
+        clocks.setVerticalSpacing(2)
+        self.times.setLayout(clocks)
+        self.hours = QLabel(wordWrap=True, objectName="note")
+        self.auto_box, auto = QWidget(), QVBoxLayout()
+        auto.setContentsMargins(0, 2, 0, 0)
+        auto.setSpacing(6)
+        auto.addLayout(kind)
+        auto.addWidget(self.times)
+        auto.addWidget(self.hours)
+        self.auto_box.setLayout(auto)
 
         self.swatches, colors = QButtonGroup(self), QGridLayout()
         colors.setSpacing(4)
@@ -252,6 +300,7 @@ class Window(QWidget):
         tools.setContentsMargins(0, 0, 14, 0)
         right.setSpacing(8)
         tools.addLayout(mode_row)
+        tools.addWidget(self.auto_box)
         for title, item in (("Accent color", colors), (None, choose),
                             ("Shade", self._ends(self.shade, "Darker", "Lighter")),
                             ("Tint", self._ends(self.tint, "Neutral", "Tinted")),
@@ -287,6 +336,9 @@ class Window(QWidget):
         page.addLayout(left, 1)
         page.addWidget(side)
         self.refresh()
+        self.night = QTimer(self, interval=60_000)   # the window follows the time of day too
+        self.night.timeout.connect(lambda: self.choice.auto and not self.worker and self.refresh())
+        self.night.start()
         self.back.setEnabled(bool(engine.snapshots()))
         self.more.setEnabled(bool(engine.snapshots()))
 
@@ -311,7 +363,7 @@ class Window(QWidget):
 
     @property
     def choice(self):
-        return Choice(**(self.state["desktops"][self.tab] or self.state["desktops"][0]))
+        return engine.choice_for(self.state, self.tab)
 
     def change(self, **values):
         if self.loading:
@@ -319,6 +371,12 @@ class Window(QWidget):
         self.state["desktops"][self.tab] = asdict(Choice(**dict(asdict(self.choice), **values)))
         self.status.clear()
         self.refresh()
+
+    def pick_mode(self, i):
+        if i == 2:
+            self.change(auto=True)
+        else:
+            self.change(auto=False, mode=("light", "dark")[i])
 
     def pick_look(self, i):
         self.change(look=LOOKS[i].id, accent=None)   # each look starts in its own color
@@ -361,7 +419,10 @@ class Window(QWidget):
             b.setChecked(b.look.id == choice.look)
             b.restyle(choice.mode, pal["text"], pal["accent"])
             b.setEnabled(editable)
-        self.modes.button(1 if choice.mode == "dark" else 0).setChecked(True)
+        self.modes.button(2 if choice.auto else 1 if choice.mode == "dark" else 0).setChecked(True)
+        self.auto_box.setVisible(choice.auto)
+        if choice.auto:
+            self.show_schedule()
         known = [c for _, c in ACCENTS]
         self.own.color = BY_ID[choice.look].accent
         is_custom = choice.accent is not None and choice.accent not in known
@@ -375,7 +436,7 @@ class Window(QWidget):
             b.update()
         self.shade.setValue(choice.shade)
         self.tint.setValue(choice.tint)
-        for w in (*self.modes.buttons(), *self.swatches.buttons(), self.shade, self.tint):
+        for w in (*self.modes.buttons(), *self.swatches.buttons(), self.shade, self.tint, self.auto_box):
             w.setEnabled(editable)
         self.options["panel"].setText("Taskbar position and size" if self.tab == 0 else "Taskbar (follows Desktop 1)")
         self.options["panel"].setEnabled(self.tab == 0)
@@ -386,6 +447,26 @@ class Window(QWidget):
         self.preview.show_choice(choice, pal, options["wallpaper"], options["dock"] if options["panel"] else 100)
         self.dress(pal, BY_ID[choice.look])
         self.loading = False
+
+    def show_schedule(self):
+        options = self.state["options"]
+        fixed = options["schedule"] == "times"
+        self.schedules.button(1 if fixed else 0).setChecked(True)
+        self.times.setVisible(fixed)
+        for key, edit in self.clocks.items():
+            edit.setTime(QTime.fromString(options[key], "HH:mm"))
+        hours = daylight.dark_hours(options)
+        if fixed:
+            text = "Pick two different times." if hours[0] == hours[1] else ""
+        elif hours is None:
+            text = "The sun does not rise or set today where you are."
+        else:
+            start, end = (QLocale().toString(QTime(m // 60, m % 60), QLocale.FormatType.ShortFormat) for m in hours)
+            known = daylight.place(daylight.zone())
+            text = (f"Tonight: {start} to {end}, " +
+                    ("based on your time zone." if known else "because your time zone has no place."))
+        self.hours.setText(text)
+        self.hours.setVisible(bool(text))
 
     def dress(self, p, look):
         """The app wears the selected look."""
@@ -412,6 +493,9 @@ class Window(QWidget):
             QPushButton#primary {{ font-weight: 600; padding: 10px; }}
             QPushButton#primary:disabled {{ background: {p['button']}; color: {p['muted']}; border-color: {p['border']}; }}
             QToolButton::menu-indicator {{ image: none; }}
+            QTimeEdit {{ background: {p['view']}; border: 1px solid {p['border']}; border-radius: {r}px; padding: 6px 8px;
+                selection-background-color: {p['accent']}; selection-color: {p['accent_fg']}; }}
+            QTimeEdit:focus {{ border: 2px solid {p['accent']}; padding: 5px 7px; }}
             QCheckBox {{ spacing: 8px; padding: 2px; }}
             QCheckBox:focus {{ text-decoration: underline; }}
             QSlider {{ height: 26px; }}

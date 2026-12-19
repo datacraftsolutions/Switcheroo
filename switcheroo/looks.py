@@ -111,6 +111,7 @@ class Choice:
     accent: str | None = None   # None means the look's own accent
     shade: int = 0
     tint: int = 0
+    auto: bool = False          # the mode follows the time of day
 
     def __post_init__(self):
         if self.look not in BY_ID:
@@ -122,14 +123,19 @@ class Choice:
             if len(h) != 6 or any(c not in "0123456789abcdef" for c in h):
                 raise ValueError("Accent must look like #3a7bd5")
             self.accent = "#" + h
+        self.auto = bool(self.auto)
         self.shade = max(-100, min(100, int(self.shade)))
         self.tint = max(0, min(100, int(self.tint)))
 
     @property
     def key(self):
         # Bump the number when generated files change, so KDE does not reuse cached ones.
-        raw = json.dumps([1, asdict(self)], sort_keys=True)
+        raw = json.dumps([1, {k: v for k, v in asdict(self).items() if k != "auto"}], sort_keys=True)
         return f"switcheroo-{self.look}-{self.mode}-{hashlib.sha1(raw.encode()).hexdigest()[:6]}"
+
+
+def in_mode(choice, mode):
+    return Choice(**dict(asdict(choice), mode=mode))
 
 
 def palette(choice):

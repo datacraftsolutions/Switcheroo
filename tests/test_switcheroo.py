@@ -7,14 +7,16 @@ import tempfile
 import unittest
 from unittest import mock
 import xml.dom.minidom
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 TMP = tempfile.TemporaryDirectory()   # never the real home
 os.environ["XDG_CONFIG_HOME"], os.environ["XDG_DATA_HOME"] = TMP.name + "/config", TMP.name + "/data"
 
-from switcheroo import engine, generate   # noqa: E402
+from switcheroo import daylight, engine, generate   # noqa: E402
 from switcheroo.color import contrast, from_oklab, oklab, rgb   # noqa: E402
 from switcheroo.looks import LOOKS, Choice, dock_height, palette   # noqa: E402
 
@@ -91,6 +93,38 @@ class Files(unittest.TestCase):
         for look in LOOKS:
             self.assertEqual(dock_height(look, 100), look.panel["height"])
             self.assertGreaterEqual(dock_height(look, 50), 24)
+
+    def test_dark_hours(self):
+        def dark(clock, **options):
+            return daylight.is_dark(dict(engine.DEFAULT_OPTIONS, **options), datetime.fromisoformat(clock).astimezone())
+        night = dict(schedule="times", dark_from="19:30", dark_until="06:00")
+        self.assertEqual([dark(f"2026-03-01T{t}", **night) for t in ("19:29", "19:30", "23:59", "05:59", "06:00")],
+                         [False, True, True, True, False])
+        day = dict(schedule="times", dark_from="09:00", dark_until="17:00")
+        self.assertEqual([dark(f"2026-03-01T{t}", **day) for t in ("08:59", "12:00", "17:00")], [False, True, False])
+        self.assertRaises(ValueError, daylight.minutes, "25:00")
+
+    def test_sunset_comes_from_the_time_zone(self):
+        def hours(zone, day):
+            with mock.patch.dict(os.environ, TZ=zone):
+                return daylight.dark_hours(engine.DEFAULT_OPTIONS,
+                                           datetime.fromisoformat(day + "T12:00").replace(tzinfo=ZoneInfo(zone)))
+        start, end = hours("Europe/London", "2026-06-21")   # 21:21 and 04:43
+        self.assertLess(abs(start - 1281) + abs(end - 283), 6)
+        self.assertIsNone(hours("Arctic/Longyearbyen", "2026-06-21"))
+        self.assertEqual(hours("Etc/UTC", "2026-06-21"), (daylight.DUSK, daylight.DAWN))
+
+    def test_auto_follows_the_clock_on_each_desktop(self):
+        state = {"desktops": [engine.asdict(Choice("win11", auto=True)), engine.asdict(Choice("macos", "light"))],
+                 "options": engine.DEFAULT_OPTIONS}
+        with mock.patch.object(daylight, "is_dark", return_value=True):
+            self.assertEqual([engine.choice_for(state, i).mode for i in range(3)], ["dark", "light", "dark"])
+        self.assertEqual(Choice("win11", auto=True).key, Choice("win11").key)
+        self.assertTrue(engine.needs_watcher(state))
+
+    def test_only_one_change_at_a_time(self):
+        with engine.lock() as mine, engine.lock(wait=False) as other:
+            self.assertEqual((mine, other), (True, False))
 
     def test_wrong_desktop_is_explained(self):
         def check(**env):

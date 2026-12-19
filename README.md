@@ -7,8 +7,8 @@ Ubuntu or Pop!_OS, in light or dark, with your own accent color, shade and tint.
 
 You need KDE Plasma 6 on a Debian or Ubuntu based system, such as Kubuntu.
 
-1. Download `switcheroo_1.0.0_all.deb`.
-2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.0.0_all.deb` in the
+1. Download `switcheroo_1.1.0_all.deb`.
+2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.1.0_all.deb` in the
    folder you downloaded it to.
 3. Open Switcheroo from the app menu, pick a look and press Apply look.
 
@@ -17,11 +17,22 @@ To update, install the newer file the same way.
 To remove it, first open Switcheroo and choose More, then "Restore my original desktop". Removing the app does not
 change your desktop back by itself. Then uninstall it from your software app, or run `sudo apt remove switcheroo`.
 
+## Automatic dark mode
+
+Choose Auto next to Light and Dark, then press Apply look. Your look turns dark at sunset and light at sunrise, or at
+times you set. Sunset is worked out on your computer from its time zone, so it can be some minutes off if you live far
+from the zone's main city. Nothing is looked up online.
+
+Each desktop can be Light, Dark or Auto, and the times are shared. If you pick other colors in KDE's System Settings,
+Switcheroo leaves them alone until you apply a look or move to a desktop with a different look.
+
 ## Commands
 
     switcheroo            open the app
     switcheroo undo       undo the last change
     switcheroo restore    go back to the desktop from before Switcheroo
+    switcheroo apply win11 --auto
+    switcheroo apply win11 --auto --dark-from 19:30 --dark-until 7:00
     switcheroo apply macos --dark --accent "#3a7bd5" --shade -20 --tint 30 --dock 70
 
 To run it from this folder without installing, use `./switcheroo.sh` in place of `switcheroo`. That needs
@@ -33,7 +44,8 @@ One palette (`looks.py`) is turned into theme files (`generate.py`) for KDE and 
 window borders and the taskbar. `engine.py` saves a snapshot before every change, then applies them.
 `panel.js` arranges the taskbar: your own panel keeps the tray, clock and other widgets, and the launcher and pinned
 apps move to a separate dock for the macOS, iPad, Pixel, Ubuntu and Pop!_OS looks. `drawer/` is the app drawer,
-a Plasma widget with one layout per look; it takes the place of your launcher unless "App drawer" is unticked. `watch.py` runs only while Desktop 2 has its own look. Snapshots are in `~/.local/share/switcheroo/snapshots`;
+a Plasma widget with one layout per look; it takes the place of your launcher unless "App drawer" is unticked. `watch.py` runs only while Desktop 2 has its own look
+or a look is on Auto, and `daylight.py` decides when it is dark. Snapshots are in `~/.local/share/switcheroo/snapshots`;
 the first one is never deleted.
 
 ## Limits
