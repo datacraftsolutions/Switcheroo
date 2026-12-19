@@ -1,7 +1,8 @@
 // Arranges the taskbar for a look. `spec` is added in front of this file.
 // The user's own panel always keeps the tray, clock and any other widgets. The launcher and apps
 // sit in it for Windows looks, and move to a separate dock for the others.
-var LAUNCHERS = /kickoff|kicker|kickerdash|menu|launcher/i, TASKS = /\.(icontasks|taskmanager)$/;
+var DRAWER = "org.switcheroo.drawer", KICKOFF = "org.kde.plasma.kickoff";
+var LAUNCHERS = /kickoff|kicker|menu|launcher|drawer/i, TASKS = /\.(icontasks|taskmanager)$/;
 var SPACER = "org.kde.plasma.panelspacer", MENU = "org.kde.plasma.appmenu", CLOCK = "org.kde.plasma.digitalclock";
 
 function mark(item, key) {          // read a Switcheroo note from a panel or widget
@@ -56,7 +57,24 @@ if (main) {
     var home = spec.bar ? (dock || new Panel) : main;
     var inHome = function (w) { return w && home.widgetIds.indexOf(w.id) >= 0; };
     var moved = [];
-    if (!inHome(launcher)) { var a = copy(launcher, home, "org.kde.plasma.kickoff"); if (launcher) moved.push(launcher); launcher = a; }
+    // The drawer replaces the user's launcher and remembers which one it was.
+    var isDrawer = launcher && launcher.type === DRAWER;
+    var before = isDrawer ? mark(launcher, "was") || KICKOFF : launcher ? launcher.type : KICKOFF;
+    var wanted = spec.drawer ? DRAWER : before;
+    if (!launcher || launcher.type !== wanted) {
+        if (launcher) moved.push(launcher);
+        launcher = home.addWidget(wanted);
+    } else if (!inHome(launcher)) {
+        moved.push(launcher);
+        launcher = copy(launcher, home);
+    }
+    if (spec.drawer) {
+        note(launcher, "was", before);
+        launcher.currentConfigGroup = ["General"];
+        launcher.writeConfig("look", spec.drawer);
+        launcher.writeConfig("dark", spec.dark);
+        launcher.reloadConfig();
+    }
     if (!inHome(tasks)) { var b = copy(tasks, home, "org.kde.plasma.icontasks"); if (tasks) moved.push(tasks); tasks = b; }
     moved.forEach(drop);
     var clock = main.widgets(CLOCK)[0];

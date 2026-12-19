@@ -31,7 +31,7 @@ CONFIG_FILES = [
 APPLETS = "plasma-org.kde.plasma.desktop-appletsrc"
 GSETTINGS = [("org.gnome.desktop.interface", k) for k in
              ("color-scheme", "gtk-theme", "icon-theme", "font-name", "document-font-name")]
-DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, panel=True, dock=100)   # dock is a percentage
+DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, panel=True, drawer=True, dock=100)   # dock is a percentage
 
 
 class SwitcherooError(Exception):
@@ -374,8 +374,24 @@ def panel_script(spec):
     return f"var spec = {json.dumps(dict(spec, barHeight=BAR_HEIGHT))};\n" + Path(__file__).with_name("panel.js").read_text()
 
 
-def arrange_panel(look, dock):
-    spec = dict(look.panel, height=dock_height(look, dock))
+def install_drawer():
+    """Put the app drawer widget where Plasma looks for widgets."""
+    source, target = Path(__file__).with_name("drawer"), DATA / "plasma/plasmoids/org.switcheroo.drawer"
+    files = {f.relative_to(source): f.read_bytes() for f in source.rglob("*") if f.is_file()}
+    have = {f.relative_to(target): f.read_bytes() for f in target.rglob("*") if f.is_file()} if target.is_dir() else {}
+    if files != have:
+        work = target.with_name(".org.switcheroo.drawer-new")
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.copytree(source, work)
+        shutil.rmtree(target, ignore_errors=True)
+        os.replace(work, target)
+
+
+def arrange_panel(look, options, dark):
+    spec = dict(look.panel, height=dock_height(look, options["dock"]),
+                drawer=look.id if options["drawer"] else "", dark=dark)
+    if options["drawer"]:
+        install_drawer()
     here = Path(__file__)
     plasma_script(panel_script(spec))
     script, settled = here.with_name("order.js").read_text(), 0
@@ -453,7 +469,7 @@ def show(choice, options, include_panel, say=lambda s: None):
         step("Changing the font", fonts)
 
     if include_panel and options["panel"]:
-        step("Arranging the taskbar", lambda: arrange_panel(look, options["dock"]))
+        step("Arranging the taskbar", lambda: arrange_panel(look, options, dark))
 
     def gtk():
         run("busctl", "--user", "call", "org.kde.GtkConfig", "/GtkConfig", "org.kde.GtkConfig",
@@ -484,7 +500,8 @@ def apply(state, say=lambda s: None):
     if state["options"]["panel"]:
         say("Arranging the taskbar")
         try:
-            arrange_panel(BY_ID[state["desktops"][0]["look"]], state["options"]["dock"])
+            first = choice_for(state, 0)
+            arrange_panel(BY_ID[first.look], state["options"], first.mode == "dark")
         except SwitcherooError as e:
             problems.append(f"Arranging the taskbar: {e}")
     if state["desktops"][1]:   # prepare the other look now, so switching is quick

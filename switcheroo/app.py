@@ -221,7 +221,7 @@ class Window(QWidget):
         option_box = QVBoxLayout()
         option_box.setSpacing(6)
         for key, text in (("wallpaper", "Wallpaper"), ("fonts", "Font"), ("icons", "Icons"),
-                          ("panel", "Taskbar position and size")):
+                          ("panel", "Taskbar position and size"), ("drawer", "App drawer")):
             c = QCheckBox(text)
             c.setChecked(self.state["options"][key])
             c.toggled.connect(lambda on, k=key: self.change_option(k, on))
@@ -367,6 +367,7 @@ class Window(QWidget):
             w.setEnabled(editable)
         self.options["panel"].setText("Taskbar position and size" if self.tab == 0 else "Taskbar (follows Desktop 1)")
         self.options["panel"].setEnabled(self.tab == 0)
+        self.options["drawer"].setEnabled(self.tab == 0 and self.state["options"]["panel"])
         options = self.state["options"]
         self.dock.setEnabled(self.tab == 0 and options["panel"])
         # Desktop 2 keeps Desktop 1's taskbar, and an unchanged taskbar is not resized.

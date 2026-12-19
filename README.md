@@ -16,7 +16,8 @@ Needs `python3-pyqt6`.
 One palette (`looks.py`) is turned into theme files (`generate.py`) for KDE and Qt apps, GTK apps, GNOME apps,
 window borders and the taskbar. `engine.py` saves a snapshot before every change, then applies them.
 `panel.js` arranges the taskbar: your own panel keeps the tray, clock and other widgets, and the launcher and pinned
-apps move to a separate dock for the macOS, iPad, Pixel, Ubuntu and Pop!_OS looks. `watch.py` runs only while Desktop 2 has its own look. Snapshots are in `~/.local/share/switcheroo/snapshots`;
+apps move to a separate dock for the macOS, iPad, Pixel, Ubuntu and Pop!_OS looks. `drawer/` is the app drawer,
+a Plasma widget with one layout per look; it takes the place of your launcher unless "App drawer" is unticked. `watch.py` runs only while Desktop 2 has its own look. Snapshots are in `~/.local/share/switcheroo/snapshots`;
 the first one is never deleted.
 
 ## Limits

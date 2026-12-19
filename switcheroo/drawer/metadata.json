@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "Application Launchers",
+        "Description": "App drawer that takes the layout of the chosen Switcheroo look",
+        "Icon": "start-here-kde-symbolic",
+        "Id": "org.switcheroo.drawer",
+        "License": "MIT",
+        "Name": "Switcheroo App Drawer",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": ["org.kde.plasma.launchermenu"]
+}

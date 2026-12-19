@@ -58,7 +58,7 @@ class Files(unittest.TestCase):
     def test_panel_script_has_every_setting_it_uses(self):
         import re
         for look in LOOKS:
-            script = engine.panel_script(look.panel)
+            script = engine.panel_script(dict(look.panel, drawer=look.id, dark=False))
             spec = json.loads(script.split("\n")[0][len("var spec = "):-1])
             self.assertLessEqual(set(re.findall(r"spec\.(\w+)", script)), set(spec))
 
@@ -90,6 +90,15 @@ class Files(unittest.TestCase):
         for look in LOOKS:
             self.assertEqual(dock_height(look, 100), look.panel["height"])
             self.assertGreaterEqual(dock_height(look, 50), 24)
+
+    def test_drawer_is_installed_and_updated(self):
+        target = engine.DATA / "plasma/plasmoids/org.switcheroo.drawer"
+        engine.install_drawer()
+        self.assertTrue((target / "metadata.json").is_file())
+        (target / "contents/ui/main.qml").write_text("old")
+        engine.install_drawer()
+        self.assertEqual((target / "contents/ui/main.qml").read_bytes(),
+                         (ROOT / "switcheroo/drawer/contents/ui/main.qml").read_bytes())
 
     def test_app_overrides_are_found(self):
         engine.CONFIG.mkdir(parents=True, exist_ok=True)
