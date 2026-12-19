@@ -31,37 +31,26 @@ PlasmoidItem {
     preferredRepresentation: fullRepresentation
     compactRepresentation: null
     fullRepresentation: MouseArea {
-        Layout.minimumWidth: Plasmoid.formFactor === PlasmaCore.Types.Horizontal ? height : 0
+        Layout.minimumWidth: Plasmoid.formFactor !== PlasmaCore.Types.Horizontal ? 0 : root.look === "winxp" ? Math.round(height * 2.9) : height
+        Layout.maximumWidth: Plasmoid.formFactor === PlasmaCore.Types.Horizontal ? Layout.minimumWidth : -1
         Layout.minimumHeight: Plasmoid.formFactor === PlasmaCore.Types.Vertical ? width : 0
         hoverEnabled: true
         Accessible.name: "Apps"
         Accessible.role: Accessible.Button
         onClicked: root.toggle()
-        Kirigami.Icon {
+        Rectangle {
             anchors.fill: parent
-            visible: !root.fullScreen
-            source: "start-here"
-            fallback: "start-here-kde"
-            active: parent.containsMouse
+            radius: 4
+            color: Qt.alpha(Kirigami.Theme.textColor, parent.containsMouse && root.look !== "winxp" ? 0.12 : 0)
         }
-        Grid {   // the "all apps" dots
-            anchors.centerIn: parent
-            visible: root.fullScreen
-            columns: 3
-            spacing: dot * 0.8
-            readonly property real dot: Math.max(3, Math.min(parent.width, parent.height) * 0.14)
-            Repeater {
-                model: 9
-                Rectangle {
-                    width: parent.dot; height: width
-                    radius: root.look === "macos" ? width * 0.3 : width / 2
-                    color: Kirigami.Theme.textColor
-                }
-            }
+        StartIcon {
+            anchors.fill: parent
+            look: root.look
+            opacity: parent.containsMouse && root.look === "winxp" ? 0.88 : 1
         }
     }
 
-    Plasmoid.icon: "start-here"
+    Plasmoid.icon: "applications-all"
     Plasmoid.title: "Apps"
     Plasmoid.onActivated: toggle()
 

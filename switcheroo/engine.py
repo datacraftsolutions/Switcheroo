@@ -498,12 +498,29 @@ def panel_script(spec):
 
 
 def install_drawer():
-    """Put the app drawer widget where Plasma looks for widgets."""
-    _install(Path(__file__).with_name("drawer"), DATA / "plasma/plasmoids/org.switcheroo.drawer")
+    """Put the app drawer widget where Plasma looks for widgets. Returns whether an older one was replaced."""
+    target = DATA / "plasma/plasmoids/org.switcheroo.drawer"
+    updated = target.is_dir()
+    return _install(Path(__file__).with_name("drawer"), target) and updated
+
+
+def restart_plasma():
+    """Needed after the drawer is updated: Plasma keeps the old one in memory and would mix it with the new files.
+    Do this last. A taskbar that is changed while Plasma starts does not show up."""
+    time.sleep(2)   # it saves its layout a moment after a change
+    _stop_plasma()()
+    for _ in range(40):
+        time.sleep(0.5)
+        try:
+            if plasma_script("print(panels().length)").strip() not in ("", "0"):
+                return
+        except SwitcherooError:
+            pass
+    raise SwitcherooError("The taskbar did not come back. Log out and in again")
 
 
 def _install(source, target):
-    """Copy a folder if it is missing or different."""
+    """Copy a folder if it is missing or different. Returns whether it did."""
     files = {f.relative_to(source): f.read_bytes() for f in source.rglob("*") if f.is_file()}
     have = {f.relative_to(target): f.read_bytes() for f in target.rglob("*") if f.is_file()} if target.is_dir() else {}
     if files != have:
@@ -512,13 +529,13 @@ def _install(source, target):
         shutil.copytree(source, work)
         shutil.rmtree(target, ignore_errors=True)
         os.replace(work, target)
+    return files != have
 
 
 def arrange_panel(look, options, dark):
     spec = dict(look.panel, height=dock_height(look, options["dock"]),
                 drawer=look.id if options["drawer"] else "", dark=dark)
-    if options["drawer"]:
-        install_drawer()
+    updated = options["drawer"] and install_drawer()
     here = Path(__file__)
     plasma_script(panel_script(spec))
     script, settled = here.with_name("order.js").read_text(), 0
@@ -529,6 +546,8 @@ def arrange_panel(look, options, dark):
             for expand in ("false", "true"):
                 plasma_script(f"var expand = {expand};\n" + here.with_name("center.js").read_text())
                 time.sleep(0.3)
+            if updated:
+                restart_plasma()
             return
     raise SwitcherooError("Plasma kept moving the widgets. Apply the look again")
 

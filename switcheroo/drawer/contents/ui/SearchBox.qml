@@ -16,15 +16,13 @@ Rectangle {
     color: Qt.alpha(ink, 0.08)
     border.color: Qt.alpha(ink, input.activeFocus ? 0.35 : 0.15)
 
-    Kirigami.Icon {
+    Symbol {
         id: glass
         width: 16; height: 16
         anchors.verticalCenter: parent.verticalCenter
         x: 14
-        source: "search-symbolic"
-        fallback: "search"
+        name: "search"
         color: box.ink
-        isMask: true
     }
     TextInput {
         id: input

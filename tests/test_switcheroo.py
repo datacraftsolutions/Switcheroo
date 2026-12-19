@@ -2,6 +2,7 @@
 import itertools
 import json
 import os
+import re
 import shutil
 import struct
 import sys
@@ -238,6 +239,13 @@ class Files(unittest.TestCase):
             folder = ROOT / "switcheroo/kwin" / name
             self.assertEqual(json.loads((folder / "metadata.json").read_text())["KPlugin"]["Id"], name)
 
+    def test_drawer_has_its_own_symbols(self):
+        ui = ROOT / "switcheroo/drawer/contents/ui"
+        text = "".join(f.read_text() for f in ui.glob("*.qml"))
+        self.assertNotIn("start-here", text)   # icon sets put other systems' logos there
+        for name in re.findall(r'(?:symbol|name): "([a-z]+)"', text):
+            self.assertTrue((ui / f"symbols/switcheroo-{name}.svg").is_file(), name)
+
     def test_wrong_desktop_is_explained(self):
         def check(**env):
             with mock.patch.dict(os.environ, env):
@@ -248,10 +256,11 @@ class Files(unittest.TestCase):
 
     def test_drawer_is_installed_and_updated(self):
         target = engine.DATA / "plasma/plasmoids/org.switcheroo.drawer"
-        engine.install_drawer()
+        self.assertFalse(engine.install_drawer())   # the first one needs no restart
         self.assertTrue((target / "metadata.json").is_file())
         (target / "contents/ui/main.qml").write_text("old")
-        engine.install_drawer()
+        self.assertTrue(engine.install_drawer())    # an older one was replaced, so Plasma has to restart
+        self.assertFalse(engine.install_drawer())   # nothing new
         self.assertEqual((target / "contents/ui/main.qml").read_bytes(),
                          (ROOT / "switcheroo/drawer/contents/ui/main.qml").read_bytes())
 

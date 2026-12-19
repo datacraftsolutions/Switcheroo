@@ -109,7 +109,7 @@ Rectangle {
         color: Qt.alpha(menu.ink, 0.05)
         IconButton {
             x: 40; anchors.verticalCenter: parent.verticalCenter
-            wide: true; icon: "user-identity"
+            wide: true; symbol: "user"
             label: menu.ctl ? menu.ctl.userName : ""
             ink: menu.ink
             onClicked: menu.ctl.openSettings("kcm_users")

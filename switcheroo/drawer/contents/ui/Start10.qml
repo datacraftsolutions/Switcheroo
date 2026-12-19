@@ -16,10 +16,10 @@ Rectangle {
         anchors { left: parent.left; bottom: parent.bottom; bottomMargin: 4 }
         width: 48
         component RailButton: IconButton { width: 48; height: 46; corner: 0; ink: menu.ink }
-        RailButton { icon: "user-identity-symbolic"; label: menu.ctl ? menu.ctl.userName : ""; onClicked: menu.ctl.openSettings("kcm_users") }
-        RailButton { icon: "folder-documents-symbolic"; label: "Documents"; onClicked: menu.ctl.openFolder("DocumentsLocation") }
-        RailButton { icon: "folder-pictures-symbolic"; label: "Pictures"; onClicked: menu.ctl.openFolder("PicturesLocation") }
-        RailButton { icon: "configure-symbolic"; label: "Settings"; onClicked: menu.ctl.openSettings("") }
+        RailButton { symbol: "user"; label: menu.ctl ? menu.ctl.userName : ""; onClicked: menu.ctl.openSettings("kcm_users") }
+        RailButton { symbol: "document"; label: "Documents"; onClicked: menu.ctl.openFolder("DocumentsLocation") }
+        RailButton { symbol: "picture"; label: "Pictures"; onClicked: menu.ctl.openFolder("PicturesLocation") }
+        RailButton { symbol: "settings"; label: "Settings"; onClicked: menu.ctl.openSettings("") }
         PowerButton { width: 48; height: 46; corner: 0; ctl: menu.ctl; ink: menu.ink }
     }
     AppList {

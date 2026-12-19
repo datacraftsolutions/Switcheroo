@@ -4,7 +4,7 @@ import org.kde.plasma.extras as PlasmaExtras
 IconButton {
     id: power
     property var ctl
-    icon: "system-shutdown-symbolic"
+    symbol: "power"
     label: "Power"
     onClicked: { menu.visualParent = power; menu.open(0, 0); }
     PlasmaExtras.Menu {

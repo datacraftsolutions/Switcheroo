@@ -34,7 +34,8 @@ Rectangle {
             x: 8; anchors.verticalCenter: parent.verticalCenter
             width: 46; height: 46; radius: 4
             color: menu.paper; border.color: "#ffffff"; border.width: 2
-            Kirigami.Icon { anchors.fill: parent; anchors.margins: 4; source: menu.ctl && menu.ctl.userFace != "" ? menu.ctl.userFace : "user-identity"; fallback: "user-identity"; color: menu.ink; isMask: !(menu.ctl && menu.ctl.userFace != "") }
+            Symbol { visible: !photo.visible; anchors.fill: parent; anchors.margins: 6; name: "user"; color: menu.ink }
+            Image { id: photo; visible: status === Image.Ready; anchors.fill: parent; anchors.margins: 3; fillMode: Image.PreserveAspectCrop; source: menu.ctl ? menu.ctl.userFace : "" }
         }
         Text {
             anchors { left: face.right; leftMargin: 12; verticalCenter: parent.verticalCenter }
@@ -69,7 +70,7 @@ Rectangle {
             id: more
             anchors { horizontalCenter: parent.horizontalCenter; bottom: search.top; bottomMargin: 4 }
             height: 30; corner: 2; wide: true
-            icon: menu.showAll ? "go-previous-symbolic" : "go-next-symbolic"
+            symbol: menu.showAll ? "back" : "next"
             label: menu.showAll ? "Back" : "All Programs"
             ink: menu.ink
             onClicked: menu.showAll = !menu.showAll
@@ -104,8 +105,8 @@ Rectangle {
         height: 44
         Row {
             anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-            IconButton { wide: true; icon: "system-log-out"; label: "Log Off"; ink: menu.frameInk; corner: 2; onClicked: menu.ctl.runSession("logout") }
-            IconButton { wide: true; icon: "system-shutdown"; label: "Turn Off Computer"; ink: menu.frameInk; corner: 2; onClicked: menu.ctl.runSession("shutdown") }
+            IconButton { wide: true; symbol: "lock"; label: "Log Off"; ink: menu.frameInk; corner: 2; onClicked: menu.ctl.runSession("logout") }
+            IconButton { wide: true; symbol: "power"; label: "Turn Off Computer"; ink: menu.frameInk; corner: 2; onClicked: menu.ctl.runSession("shutdown") }
         }
     }
 }

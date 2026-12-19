@@ -7,8 +7,8 @@ Ubuntu or Pop!_OS, in light or dark, with your own accent color, shade and tint.
 
 You need KDE Plasma 6 on a Debian or Ubuntu based system, such as Kubuntu.
 
-1. Download `switcheroo_1.4.0_all.deb`.
-2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.4.0_all.deb` in the
+1. Download `switcheroo_1.4.1_all.deb`.
+2. Double-click it and choose Install. If nothing opens, run `sudo apt install ./switcheroo_1.4.1_all.deb` in the
    folder you downloaded it to.
 3. Open Switcheroo from the app menu, pick a look and press Apply look. Show app drawer lets you see its app drawer first.
 

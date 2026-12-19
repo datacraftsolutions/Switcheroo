@@ -56,10 +56,17 @@ Item {
                     color: view.tab === tabButton.index - 1 ? Qt.alpha(Kirigami.Theme.highlightColor, 0.35) : Qt.alpha(view.ink, tabButton.containsMouse ? 0.1 : 0)
                 }
                 Kirigami.Icon {
+                    visible: tabButton.index > 0
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 12; width: 26; height: 26
-                    source: tabButton.index === 0 ? "applications-all" : view.ctl.categories.data(tabButton.spot, Qt.DecorationRole)
+                    source: tabButton.index > 0 ? view.ctl.categories.data(tabButton.spot, Qt.DecorationRole) : ""
                     fallback: "applications-other"
+                }
+                Symbol {
+                    visible: tabButton.index === 0
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 12; width: 26; height: 26
+                    name: "all"; color: view.ink
                 }
                 Text {
                     anchors { bottom: parent.bottom; bottomMargin: 10; left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
