@@ -21,6 +21,7 @@ sed "s/@VERSION@/$version/; s/@DATE@/$date/" packaging/switcheroo.metainfo.xml.i
     > "$root/usr/share/metainfo/switcheroo.metainfo.xml"
 install -m 644 packaging/switcheroo-mime.xml "$root/usr/share/mime/packages/switcheroo.xml"
 install -m 644 README.md "$root/usr/share/doc/switcheroo/README.md"
+install -m 644 LICENSE "$root/usr/share/doc/switcheroo/copyright"
 
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: switcheroo
