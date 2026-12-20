@@ -94,10 +94,18 @@ To share one, pick it, then choose Edit and "Save as a file to share". The other
 double-clicking it, or with Open a look file. The file holds only the look's name and settings. Fonts and icons are not
 included, so it can look a little different on a computer that does not have the same ones.
 
+## History
+
+Each time you apply a look, the desktop you had before is kept. Choose History to see them, pick one to preview it, and
+press Go back to this desktop. This puts back its colors, taskbar, wallpaper and the rest, and you can undo it. The last
+20 are kept, plus your original desktop.
+
 ## Commands
 
     switcheroo            open the app
     switcheroo undo       undo the last change
+    switcheroo history    list your past desktops
+    switcheroo back 2     go back to number 2 in that list
     switcheroo restore    go back to the desktop from before Switcheroo
     switcheroo apply win11 --auto
     switcheroo apply win11 --auto --dark-from 19:30 --dark-until 7:00
@@ -134,6 +142,9 @@ the first one is never deleted.
 ## Tests
 
     python3 -m unittest discover tests
+
+`python3 tests/shot.py out.png` takes a picture of the window without showing it. [SPEC.md](SPEC.md) describes how
+everything should behave.
 
 ## Build the package
 

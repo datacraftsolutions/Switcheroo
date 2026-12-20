@@ -175,9 +175,14 @@ def installed_icons(names):
 # --- Saved choices --------------------------------------------------------------------------------
 
 def load_state():
-    state = {"desktops": [asdict(Choice()), None], "options": dict(DEFAULT_OPTIONS)}
+    return read_state(STATE) or {"desktops": [asdict(Choice()), None], "options": dict(DEFAULT_OPTIONS)}
+
+
+def read_state(path):
+    """The choices in a state file, or None if there are none that can be used."""
+    state = {"desktops": [], "options": dict(DEFAULT_OPTIONS)}
     try:
-        saved = json.loads(STATE.read_text())
+        saved = json.loads(path.read_text())
         one, two = saved["desktops"]
         state["desktops"] = [asdict(Choice(**one)), asdict(Choice(**two)) if two else None]
         for k, v in saved["options"].items():
@@ -190,8 +195,8 @@ def load_state():
                 state["options"][k] = v
             elif k in DEFAULT_OPTIONS:
                 state["options"][k] = bool(v)
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
     return state
 
 
@@ -300,7 +305,7 @@ def _complete_old_snapshots(keys):
             write(file, json.dumps(dict(info, keys=keys), indent=2))
 
 
-def take_snapshot(reason):
+def take_snapshot(reason, keep=None):
     keys = single_keys()
     _complete_old_snapshots(keys)
     files = CONFIG_FILES + _app_overrides()
@@ -321,7 +326,7 @@ def take_snapshot(reason):
         {"reason": reason, "files": files, "present": present, "gsettings": settings,
          "keys": keys, "panels": live_panels()}, indent=2))
     os.replace(work, folder)   # appears only once it is complete
-    _tidy()
+    _tidy(keep)
     return folder
 
 
@@ -329,10 +334,12 @@ def snapshots():
     return sorted(p.parent for p in SNAPSHOTS.glob("[0-9]*/snapshot.json"))
 
 
-def _tidy():
-    """Drop old snapshots, but always keep the first: it is the desktop from before Switcheroo."""
+def _tidy(keep=None):
+    """Drop old snapshots, but always keep the first: it is the desktop from before Switcheroo.
+    `keep` is one that is about to be put back."""
     for old in snapshots()[1:-KEEP_SNAPSHOTS]:
-        shutil.rmtree(old)
+        if old != keep:
+            shutil.rmtree(old)
 
 
 def clean_generated(state):
@@ -450,8 +457,17 @@ def restore_original(say=lambda s: None):
     first = snapshots()
     if not first:
         raise SwitcherooError("Switcheroo has not changed this desktop yet")
-    take_snapshot("Before going back to the original desktop")
-    return restore(first[0], say)
+    return go_back(first[0], say)
+
+
+def go_back(folder, say=lambda s: None):
+    """Put back any snapshot, after saving the current desktop so that this can be undone."""
+    with lock():
+        if folder not in snapshots():
+            raise SwitcherooError("That desktop is no longer kept. Pick another one")
+        say("Saving your current desktop")
+        take_snapshot("Before going back", keep=folder)
+        return _restore(folder, say)
 
 
 # --- Applying -------------------------------------------------------------------------------------

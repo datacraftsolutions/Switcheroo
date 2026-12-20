@@ -1,14 +1,15 @@
 """The Switcheroo window."""
 import sys
 from dataclasses import asdict
+from datetime import datetime
 
-from PyQt6.QtCore import QDir, QEvent, QLocale, QPointF, QRectF, QSize, Qt, QThread, QTime, QTimer, pyqtSignal
+from PyQt6.QtCore import QDate, QDir, QEvent, QLocale, QPointF, QRectF, QSize, Qt, QThread, QTime, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QFileDialog, QGridLayout,
                              QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                              QTimeEdit, QToolButton, QVBoxLayout, QWidget)
 
-from . import daylight, engine, saved
+from . import daylight, engine, history, saved
 from .art import paint_desktop
 from .color import mix
 from .looks import BY_ID, DOCK_MAX, DOCK_MIN, LOOKS, Choice, in_mode, palette
@@ -23,12 +24,17 @@ class Preview(QWidget):
     def __init__(self):
         super().__init__()
         self.choice, self.pal, self.wallpaper, self.dock, self.cache = Choice(), palette(Choice()), True, 100, None
-        self.drawer = False
+        self.drawer, self.unknown = False, False
         self.setMinimumSize(480, 300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
+    def show_unknown(self):
+        self.unknown, self.cache = True, None
+        self.setAccessibleName("No preview: Switcheroo did not make this desktop")
+        self.update()
+
     def show_choice(self, choice, pal, wallpaper, dock, drawer):
-        self.drawer = drawer
+        self.drawer, self.unknown = drawer, False
         self.choice, self.pal, self.wallpaper, self.dock, self.cache = choice, pal, wallpaper, dock, None
         look = BY_ID[choice.look]
         self.setAccessibleName(f"Preview of {look.name}{' with the app drawer open' if drawer else ''}, {'light by day, dark at night' if choice.auto else choice.mode}")
@@ -43,7 +49,7 @@ class Preview(QWidget):
             w = min(self.width(), self.height() * 1.6)
             h = w / 1.6
             r = QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h)
-            if self.choice.auto:   # day on one side, night on the other
+            if self.choice.auto and not self.unknown:   # day on one side, night on the other
                 day, night = (self.paint_mode(palette(in_mode(self.choice, m)), r, ratio) for m in ("light", "dark"))
                 half = QPainterPath(QPointF(r.left() + r.width() * .58, r.top()))
                 for x, y in ((r.right(), r.top()), (r.right(), r.bottom()), (r.left() + r.width() * .42, r.bottom())):
@@ -68,6 +74,10 @@ class Preview(QWidget):
         clip = QPainterPath()
         clip.addRoundedRect(r, 10, 10)
         p.setClipPath(clip)
+        if self.unknown:
+            paint_unknown(p, r)
+            p.end()
+            return picture
         look = BY_ID[self.choice.look]
         name = engine.installed_font(look.fonts)
         if name:
@@ -78,6 +88,8 @@ class Preview(QWidget):
 
 
 class LookButton(QAbstractButton):
+    CAPTION = 26   # room below the picture
+
     def __init__(self, look):
         super().__init__()
         self.look, self.mode, self.ink, self.ring, self.cache = look, "light", "#000000", "#000000", None
@@ -93,10 +105,10 @@ class LookButton(QAbstractButton):
     def picture(self):
         return Choice(self.look.id, self.mode)
 
-    def restyle(self, mode, ink, ring):
+    def restyle(self, mode, ink, ring, faint="#000000"):
         if mode != self.mode:
             self.cache = None
-        self.mode, self.ink, self.ring = mode, ink, ring
+        self.mode, self.ink, self.ring, self.faint = mode, ink, ring, faint
         self.update()
 
     def resizeEvent(self, _):
@@ -105,7 +117,7 @@ class LookButton(QAbstractButton):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        box = QRectF(4, 4, self.width() - 8, self.height() - 30)
+        box = QRectF(4, 4, self.width() - 8, self.height() - self.CAPTION - 4)
         if self.cache is None:
             ratio = self.devicePixelRatioF()
             self.cache = QPixmap(self.size() * ratio)
@@ -116,7 +128,7 @@ class LookButton(QAbstractButton):
             clip = QPainterPath()
             clip.addRoundedRect(box, 6, 6)
             q.setClipPath(clip)
-            paint_desktop(q, box, self.look, palette(self.picture()), "")
+            self.paint_picture(q, box)
             q.end()
         p.drawPixmap(0, 0, self.cache)
         if self.isChecked() or self.hasFocus() or self.underMouse():
@@ -131,6 +143,13 @@ class LookButton(QAbstractButton):
         p.setPen(QColor(self.ink))
         p.drawText(QRectF(0, box.bottom() + 4, self.width(), 22), Qt.AlignmentFlag.AlignCenter,
                    p.fontMetrics().elidedText(self.name, Qt.TextElideMode.ElideRight, self.width() - 8))
+        self.paint_caption(p, box)
+
+    def paint_picture(self, q, box):
+        paint_desktop(q, box, self.look, palette(self.picture()), "")
+
+    def paint_caption(self, p, box):
+        pass
 
     def enterEvent(self, _):
         self.update()
@@ -150,6 +169,56 @@ class SavedButton(LookButton):
 
     def picture(self):
         return in_mode(self.item.choice, self.mode)
+
+
+class PastButton(LookButton):
+    """A past desktop, with the time it was replaced."""
+    CAPTION = 42
+
+    def __init__(self, past):
+        super().__init__(BY_ID[past.choice.look if past.state else "win11"])
+        self.past, self.name = past, past.name
+        self.when = "Before Switcheroo" if past.first else when(past.until)
+        self.setAccessibleName(f"{self.name}, until {when(past.until)}")
+        self.setToolTip(f"On your screen until {when(past.until)}")
+
+    def sizeHint(self):
+        return QSize(132, 122)
+
+    def picture(self):
+        return in_mode(self.past.choice, self.mode)
+
+    def paint_picture(self, q, box):
+        if self.past.state:
+            super().paint_picture(q, box)
+        else:
+            paint_unknown(q, box)
+
+    def paint_caption(self, p, box):
+        f = p.font()
+        f.setWeight(QFont.Weight.Normal)
+        f.setPointSizeF(9)
+        p.setFont(f)
+        p.setPen(QColor(self.faint))
+        p.drawText(QRectF(0, box.bottom() + 21, self.width(), 18), Qt.AlignmentFlag.AlignCenter, self.when)
+
+
+def when(t):
+    """A time as people say it, such as "Yesterday, 18:32"."""
+    days = (datetime.now().date() - t.date()).days
+    day = "Today" if days == 0 else "Yesterday" if days == 1 else QLocale().toString(
+        QDate(t.year, t.month, t.day), "ddd d MMM" if 0 < days < 300 else "d MMM yyyy")
+    return f"{day}, {QLocale().toString(QTime(t.hour, t.minute), QLocale.FormatType.ShortFormat)}"
+
+
+def paint_unknown(p, box):
+    """A desktop Switcheroo did not make, so it can only be hinted at: an empty screen with a panel."""
+    p.fillRect(box, QColor("#8b949e"))
+    k = box.width() / 200
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#f4f5f6"))
+    p.drawRect(QRectF(box.left(), box.bottom() - 9 * k, box.width(), 9 * k))
+    p.drawRoundedRect(QRectF(box.center().x() - 42 * k, box.top() + box.height() * .18, 84 * k, box.height() * .52), 3 * k, 3 * k)
 
 
 class Swatch(QAbstractButton):
@@ -194,6 +263,7 @@ class Window(QWidget):
         super().__init__()
         self.setWindowTitle("Switcheroo")
         self.state, self.tab, self.worker, self.loading = engine.load_state(), 0, None, False
+        self.past = None   # the past desktop picked on the History page
         room = self.screen().availableSize()
         self.resize(min(1120, room.width()), min(820, room.height() - 40))   # leave space for the title bar
 
@@ -226,7 +296,7 @@ class Window(QWidget):
             grid.addWidget(b, i // 4, i % 4)
         self.looks.idClicked.connect(self.pick_look)
 
-        # The looks area has two pages: the systems, and the user's own
+        # The looks area has three pages: the systems, the user's own, and past desktops
         systems, self.shelf, self.shelf_grid = QWidget(), QWidget(), QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         systems.setLayout(grid)
@@ -234,27 +304,37 @@ class Window(QWidget):
         self.saved.idClicked.connect(self.pick_saved)
         self.shelf_grid.setContentsMargins(0, 0, 0, 0)
         self.shelf_grid.setSpacing(6)
-        for i in range(4):
-            self.shelf_grid.setColumnStretch(i, 1)
-        self.shelf.setLayout(self.shelf_grid)
-        shelf_scroll = QScrollArea(widgetResizable=True)
-        shelf_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        shelf_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        shelf_scroll.setWidget(self.shelf)
+        self.log, self.log_grid, self.pasts = QWidget(), QGridLayout(), QButtonGroup(self)
+        self.pasts.idClicked.connect(self.pick_past)
+        self.log_grid.setContentsMargins(0, 0, 0, 0)
+        self.log_grid.setSpacing(6)
+        scrolls = []
+        for box, rows in ((self.shelf, self.shelf_grid), (self.log, self.log_grid)):
+            for i in range(4):
+                rows.setColumnStretch(i, 1)
+            box.setLayout(rows)
+            scroll = QScrollArea(widgetResizable=True)
+            scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setWidget(box)
+            scrolls.append(scroll)
+        shelf_scroll, log_scroll = scrolls
         self.empty = QLabel("No saved looks yet. Set up a look you like, then choose Save this look.",
                             wordWrap=True, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.no_log = QLabel("Nothing here yet. Each time you apply a look, the desktop you had before is kept here.",
+                             wordWrap=True, alignment=Qt.AlignmentFlag.AlignCenter)
         self.pages = QStackedWidget()
-        for w in (systems, shelf_scroll, self.empty):
+        for w in (systems, shelf_scroll, self.empty, log_scroll, self.no_log):
             self.pages.addWidget(w)
         self.pages.setFixedHeight(systems.sizeHint().height())
         self.kinds, look_row = QButtonGroup(self), QHBoxLayout()
         look_row.setSpacing(4)
-        for i, name in enumerate(("Systems", "Saved looks")):
+        for i, name in enumerate(("Systems", "Saved looks", "History")):
             b = QPushButton(name, checkable=True, objectName="tab")
             self.kinds.addButton(b, i)
             look_row.addWidget(b)
         self.kinds.button(0).setChecked(True)
-        self.kinds.idClicked.connect(self.show_page)
+        self.kinds.idClicked.connect(self.change_page)
         look_row.addStretch()
         self.edit = QToolButton(text="Edit", popupMode=QToolButton.ToolButtonPopupMode.InstantPopup)
         edit_menu = QMenu(self.edit)
@@ -355,7 +435,7 @@ class Window(QWidget):
         self.status.setMinimumHeight(54)
         self.status.setAlignment(Qt.AlignmentFlag.AlignBottom)
         self.go = QPushButton("Apply look", objectName="primary")
-        self.go.clicked.connect(self.apply)
+        self.go.clicked.connect(lambda: self.go_back() if self.past else self.apply())
         self.back = QPushButton("Undo last change")
         self.back.clicked.connect(lambda: self.start(engine.undo, "Undone. Reopen any app that still looks different."))
         self.more = QToolButton(text="More", popupMode=QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -380,7 +460,7 @@ class Window(QWidget):
                 tools.addWidget(QLabel(title, objectName="heading"))
             tools.addWidget(item) if isinstance(item, QWidget) else tools.addLayout(item)
         tools.addStretch()
-        inner = QWidget()
+        inner = self.side_controls = QWidget()
         inner.setLayout(tools)
         scroll = QScrollArea(widgetResizable=True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -404,7 +484,9 @@ class Window(QWidget):
         page.setSpacing(24)
         page.addLayout(left, 1)
         page.addWidget(side)
+        self.log_items = []
         self.fill_shelf()
+        self.fill_log()
         self.refresh()
         self.night = QTimer(self, interval=60_000)   # the window follows the time of day too
         self.night.timeout.connect(lambda: self.choice.auto and not self.worker and self.refresh())
@@ -468,7 +550,7 @@ class Window(QWidget):
         self.refresh()
 
     def change_tab(self, i):
-        self.tab = i
+        self.tab, self.past = i, None
         self.refresh()
 
     def toggle_second(self, on):
@@ -477,26 +559,57 @@ class Window(QWidget):
         self.state["desktops"][1] = dict(self.state["desktops"][0]) if on else None
         self.refresh()
 
+    # --- Past desktops
+
+    def pick_past(self, i):
+        self.past = self.log_items[i]
+        self.refresh()
+        self.status.setText("Puts back colors, taskbar, wallpaper and the rest. You can undo it.")
+
+    def go_back(self):
+        past = self.past
+        done = "Your original desktop is back." if past.first else f"{past.name} is back."
+        self.start(lambda say: history.go_back(past, say), done + " Reopen any app that still looks different.")
+
     # --- Saved looks
 
-    def fill_shelf(self):
-        for b in self.saved.buttons():
-            self.saved.removeButton(b)
-            self.shelf_grid.removeWidget(b)
+    @staticmethod
+    def fill(group, grid, buttons):
+        for b in group.buttons():
+            group.removeButton(b)
+            grid.removeWidget(b)
             b.hide()
             b.deleteLater()
-        self.shelf_grid.setRowStretch(self.shelf_grid.rowCount() - 1, 0)
+        for row in range(grid.rowCount()):
+            grid.setRowStretch(row, 0)
+        for i, b in enumerate(buttons):
+            group.addButton(b, i)
+            grid.addWidget(b, i // 4, i % 4)
+        grid.setRowStretch(len(buttons) // 4 + 1, 1)
+
+    def fill_shelf(self):
         self.items = saved.load()
-        for i, item in enumerate(self.items):
-            b = SavedButton(item)
-            self.saved.addButton(b, i)
-            self.shelf_grid.addWidget(b, i // 4, i % 4)
-        self.shelf_grid.setRowStretch(len(self.items) // 4 + 1, 1)
+        self.fill(self.saved, self.shelf_grid, [SavedButton(i) for i in self.items])
         self.show_page()
 
-    def show_page(self, _=None):
-        mine = self.kinds.checkedId() == 1
-        self.pages.setCurrentIndex(0 if not mine else 1 if self.items else 2)
+    def fill_log(self):
+        self.log_items = history.load()
+        self.past = next((i for i in self.log_items if self.past and i.folder == self.past.folder), None)
+        self.fill(self.pasts, self.log_grid, [PastButton(i) for i in self.log_items])
+        self.show_page()
+
+    def change_page(self, _=None):
+        if self.past:
+            self.status.clear()
+        self.past = None
+        self.show_page()
+        self.refresh()
+
+    def show_page(self):
+        page = self.kinds.checkedId()
+        mine = page == 1
+        self.pages.setCurrentIndex((0, 1 if self.items else 2, 3 if self.log_items else 4)[page])
+        self.keep.setVisible(page != 2)
         self.edit.setVisible(mine and bool(self.items))
         self.bring.setVisible(mine)
 
@@ -590,20 +703,55 @@ class Window(QWidget):
         return box.clickedButton() is yes
 
     def changeEvent(self, event):
-        # Another Switcheroo window may have changed the list.
+        # Another Switcheroo window or command may have changed the lists.
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self.worker \
-                and hasattr(self, "items") and saved.load() != self.items:
-            self.fill_shelf()
-            self.refresh()
+                and hasattr(self, "log_items"):
+            looks, log = saved.load() != self.items, history.load() != self.log_items
+            if looks:
+                self.fill_shelf()
+            if log:
+                self.fill_log()
+            if looks or log:
+                self.refresh()
         super().changeEvent(event)
 
     # --- Drawing
 
     def refresh(self):
         self.loading = True
+        if not self.past:
+            self.show_controls()
+        else:
+            self.show_past()
+        self.side_controls.setEnabled(not self.past)
+        self.peek.setVisible(self.tab == 0 and not self.past)   # Desktop 2 has Desktop 1's drawer
+        self.second.setVisible(self.tab == 1 and not self.past)
+        self.go.setText("Go back to this desktop" if self.past else "Apply look")
+        self.loading = False
+
+    def show_past(self):
+        past = self.past
+        choice = engine.choice_for(past.state, 0) if past.state else self.choice
+        pal = palette(choice)
+        if past.state:
+            options = past.state["options"]
+            self.preview.show_choice(past.choice, pal, options["wallpaper"], options["dock"] if options["panel"] else 100, False)
+        else:
+            self.preview.show_unknown()
+        self.dress(pal, BY_ID[choice.look])
+        self.mark_past(pal)
+
+    def mark_past(self, pal):
+        self.pasts.setExclusive(False)
+        for b in self.pasts.buttons():
+            b.setChecked(b.past is self.past)
+            mode = engine.choice_for(b.past.state, 0).mode if b.past.state else "light"
+            b.restyle(mode, pal["text"], pal["accent"], pal["muted"])
+        self.pasts.setExclusive(self.past is not None)
+
+    def show_controls(self):
         choice, pal = self.choice, palette(self.choice)
         editable = self.tab == 0 or bool(self.state["desktops"][1])
-        self.second.setVisible(self.tab == 1)
         self.second.setChecked(bool(self.state["desktops"][1]))
         for b in self.looks.buttons():
             b.setChecked(b.look.id == choice.look)
@@ -648,13 +796,12 @@ class Window(QWidget):
         self.dock.setEnabled(self.tab == 0 and options["panel"])
         has_drawer = self.tab == 0 and options["panel"] and options["drawer"]
         self.peek.setEnabled(has_drawer)
-        self.peek.setVisible(self.tab == 0)   # Desktop 2 has Desktop 1's drawer
         self.peek.setToolTip("" if has_drawer else "Tick App drawer under Also change first")
         # Desktop 2 keeps Desktop 1's taskbar, and an unchanged taskbar is not resized.
         self.preview.show_choice(choice, pal, options["wallpaper"], options["dock"] if options["panel"] else 100,
                                  self.peek.isChecked() and has_drawer)
         self.dress(pal, BY_ID[choice.look])
-        self.loading = False
+        self.mark_past(pal)
 
     def show_schedule(self):
         options = self.state["options"]
@@ -698,6 +845,7 @@ class Window(QWidget):
             QPushButton#mode:checked, QPushButton#tab:checked, QPushButton#peek:checked:enabled, QPushButton#primary {{
                 background: {p['accent']}; color: {p['accent_fg']}; border-color: {p['accent']}; }}
             QPushButton#mode:checked:focus, QPushButton#tab:checked:focus, QPushButton#peek:checked:focus, QPushButton#primary:focus {{ border-color: {p['text']}; }}
+            QPushButton#mode:checked:disabled {{ background: {faint}; color: {p['text']}; border-color: {p['border']}; }}
             QPushButton#primary {{ font-weight: 600; padding: 10px; }}
             QPushButton#primary:disabled {{ background: {p['button']}; color: {p['muted']}; border-color: {p['border']}; }}
             QToolButton::menu-indicator {{ image: none; }}
@@ -745,7 +893,7 @@ class Window(QWidget):
 
     def finish(self, problems, error, done):
         self.worker.wait()
-        self.worker = None
+        self.worker, self.past = None, None
         self.state = engine.load_state()
         self.loading = True
         for k, c in self.options.items():
@@ -753,6 +901,7 @@ class Window(QWidget):
         self.dock.setValue(self.state["options"]["dock"])
         self.loading = False
         self.setEnabledAll(True)
+        self.fill_log()
         self.refresh()
         if error:
             self.status.setText(f"Not applied. {error}")
@@ -765,7 +914,7 @@ class Window(QWidget):
     def setEnabledAll(self, on):
         for w in (self.go, self.side, self.edit, self.bring, self.keep):
             w.setEnabled(on)
-        for b in (*self.looks.buttons(), *self.saved.buttons(), *self.tabs.buttons()):
+        for b in (*self.looks.buttons(), *self.saved.buttons(), *self.pasts.buttons(), *self.tabs.buttons(), *self.kinds.buttons()):
             b.setEnabled(on)
         if on:
             has = bool(engine.snapshots())

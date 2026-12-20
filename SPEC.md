@@ -1,0 +1,20 @@
+# How Switcheroo should behave
+
+The details behind the README, for whoever changes the code. Update it when behavior changes.
+
+## Changes and undo
+
+- Every change saves a snapshot of the desktop first, in `~/.local/share/switcheroo/snapshots`.
+- The first snapshot is the original desktop and is never deleted. Of the others, the newest 20 are kept.
+- Only one change runs at a time, across the window, the commands and the background watcher.
+- Undo puts back the newest snapshot and removes it.
+
+## History
+
+- The page lists every snapshot, newest first. Each one is named after the looks that were applied, with the time it
+  was *replaced*, because that is when its snapshot was made.
+- "Your own desktop" means the colors were not Switcheroo's at that moment. The original is always last.
+- Picking one only previews it. The adjustments are turned off, and the main button becomes "Go back to this desktop".
+  Leaving the page, or changing desktop tab, lets go of it.
+- Going back saves the current desktop first, so it can be undone. The one picked is never tidied away while this runs.
+- Damaged snapshots are left out of the list.

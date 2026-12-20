@@ -12,6 +12,9 @@ def main():
     sub.add_parser("watch", help="change looks when you switch virtual desktops")
     sub.add_parser("undo", help="undo the last change")
     sub.add_parser("restore", help="go back to the desktop from before Switcheroo")
+    sub.add_parser("history", help="list your past desktops")
+    b = sub.add_parser("back", help="go back to a past desktop")
+    b.add_argument("number", type=int, help="its number in: switcheroo history")
     sub.add_parser("saved", help="list your saved looks")
     u = sub.add_parser("use", help="apply a saved look")
     u.add_argument("name")
@@ -38,6 +41,11 @@ def main():
         from . import saved
         for item in saved.load():
             print(item.name)
+        return 0
+    if args.command == "history":
+        from . import history
+        for n, past in enumerate(history.load(), 1):
+            print(f"{n:3}  until {past.until:%Y-%m-%d %H:%M}  {past.name}")
         return 0
     if args.command == "watch":
         from .watch import main as watch
@@ -80,6 +88,12 @@ def main():
             if args.dock is not None:
                 state["options"]["dock"] = max(DOCK_MIN, min(DOCK_MAX, args.dock))
             problems = engine.apply(state, print)
+        elif args.command == "back":
+            from . import history
+            past = history.load()
+            if not 1 <= args.number <= len(past):
+                raise ValueError("There is no past desktop with that number. See them with: switcheroo history")
+            problems = history.go_back(past[args.number - 1], print)
         else:
             problems = (engine.undo if args.command == "undo" else engine.restore_original)(print)
     except (engine.SwitcherooError, ValueError) as e:
