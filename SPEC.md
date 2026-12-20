@@ -53,3 +53,14 @@ The details behind the README, for whoever changes the code. Update it when beha
 - There is a tab for each desktop Plasma has, and at least two. With four or more, the tabs show only numbers.
 - Desktops that do not exist yet are made when the look is applied. Switcheroo never removes a desktop.
 - Settings saved by older versions, which knew two desktops, work as they are.
+
+## The window
+
+- It wears the selected look: colors, font, corners, and how the picked tab is marked. Windows 11 and 10 use a line,
+  Windows XP a paper tab with an orange edge, macOS and iPad a raised piece in a groove, Pixel a tinted pill, Ubuntu a
+  grey fill, and Pop!_OS a fill with accent-colored words. See `tabs.py`.
+- Only the main button, Apply look or Go back to this desktop, is filled with the accent color.
+- The settings have three pages: Color, Taskbar and Also change. Light, Dark and Auto stay above them.
+- At the normal window size no page scrolls, except Color when Auto has set times and a picture is in use.
+- Text on a picked tab has a contrast of about 4.5 or more in every look, mode and accent color.
+- The keyboard focus ring appears only once a key is used.

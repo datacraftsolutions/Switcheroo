@@ -63,7 +63,7 @@ Switcheroo leaves them alone until you apply a look or move to a desktop with a 
 
 ## Your own wallpaper
 
-Choose Use my own picture and pick a PNG, JPEG or WebP file. It replaces the look's wallpaper and lock screen picture, and
+On the Color page, choose Use my own picture and pick a PNG, JPEG or WebP file. It replaces the look's wallpaper and lock screen picture, and
 stays when you pick another look. Match accent color to picture takes the accent from the picture's most noticeable
 color. Switcheroo keeps its own copy, so you can move or delete the original.
 
@@ -110,7 +110,7 @@ and have a dashed outline. You can have looks on up to 10 desktops. The look cha
 
 ## Taskbar and dock
 
-Under Taskbar or dock you can move it to another side of the screen, center its icons or put them at the start, hide it
+On the Taskbar page you can move it to another side of the screen, center its icons or put them at the start, hide it
 until you point at it, and make it thicker or thinner. These stay when you pick another look. Looks with a thin bar at
 the top, such as macOS, keep that bar there, so their dock cannot go to the top too.
 
@@ -153,7 +153,7 @@ window borders and the taskbar. `engine.py` saves a snapshot before every change
 `panel.js` arranges the taskbar: your own panel keeps the tray, clock and other widgets, and the launcher and pinned
 apps move to a separate dock for the macOS, iPad, Pixel, Ubuntu and Pop!_OS looks. `drawer/` is the app drawer,
 a Plasma widget with one layout per look; it takes the place of your launcher unless "App drawer" is unticked. `watch.py` runs only while another desktop has its own look
-or a look is on Auto, and `daylight.py` decides when it is dark. `tray.py` is the tray icon, `history.py` lists the snapshots and `pictures.py` keeps your wallpapers. `windows.py` lists how windows
+or a look is on Auto, and `daylight.py` decides when it is dark. `tabs.py` draws the window's tabs in the style of each system, `tray.py` is the tray icon, `history.py` lists the snapshots and `pictures.py` keeps your wallpapers. `windows.py` lists how windows
 behave, and `kwin/` has the snap layouts and tiling. `pointers.py` draws the mouse pointers and `chimes.py` makes the sounds.
 Snapshots are in `~/.local/share/switcheroo/snapshots`;
 the first one is never deleted.

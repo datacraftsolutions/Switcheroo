@@ -12,8 +12,8 @@ from PyQt6.QtGui import QImage, QPainter, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
-from switcheroo import app, engine, history, pictures, saved, tray
-from switcheroo.color import rgb
+from switcheroo import app, engine, history, pictures, saved, tabs, tray
+from switcheroo.color import contrast, rgb
 from switcheroo.art import paint_desktop
 from switcheroo.looks import ALIGNS, EDGES, LOOKS, Choice, palette, taskbar
 
@@ -159,7 +159,7 @@ class OwnPicture(WindowCase):
 
     def test_off_when_wallpapers_are_not_changed(self):
         w = self.open()
-        w.side_controls.parent().parent().ensureWidgetVisible(w.options["wallpaper"])
+        self.click(w.sides.button(2))
         self.tick(w.options["wallpaper"])
         self.assertFalse(w.photo.isEnabled())
 
@@ -281,13 +281,9 @@ class TrayIcon(WindowCase):
 
 
 class Taskbar(WindowCase):
-    def reach(self, w, widget):
-        w.side_controls.parent().parent().ensureWidgetVisible(widget)
-        QT.processEvents()
-
     def test_picking_a_place(self):
         w = self.open()
-        self.reach(w, w.hide_bar)
+        self.click(w.sides.button(1))
         before = w.preview.grab().toImage()
         w.edge.setFocus()
         QTest.keyClick(w.edge, Qt.Key.Key_L)   # Left
@@ -297,12 +293,16 @@ class Taskbar(WindowCase):
         self.assertTrue(w.state["options"]["hide"])
         engine.save_state(w.state)
         self.assertEqual(engine.load_state()["options"], w.state["options"])
-        self.reach(w, w.options["panel"])
+        self.assertFalse(w.bar_note.isVisible())
+        self.click(w.sides.button(2))
         self.tick(w.options["panel"])
         self.assertFalse(w.edge.isEnabled() or w.align.isEnabled() or w.hide_bar.isEnabled())
+        self.click(w.sides.button(1))
+        self.assertIn("Also change", w.bar_note.text())
 
     def test_no_second_bar_at_the_top(self):
         w = self.open()
+        self.click(w.sides.button(1))
         w.edge.setFocus()
         QTest.keyClick(w.edge, Qt.Key.Key_T)
         self.assertEqual(w.state["options"]["edge"], "top")
@@ -314,7 +314,7 @@ class Taskbar(WindowCase):
 
     def test_scrolling_past_changes_nothing(self):
         w = self.open()
-        self.reach(w, w.edge)
+        self.click(w.sides.button(1))
         spot = QPointF(w.edge.rect().center())
         QT.sendEvent(w.edge, QWheelEvent(spot, QPointF(w.edge.mapToGlobal(spot.toPoint())), QPoint(), QPoint(0, -120),
                                          Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
@@ -370,7 +370,9 @@ class EveryDesktop(WindowCase):
 
     def test_adding(self):
         w = self.open()
-        self.assertIs(w.focusWidget(), w.tabs.button(0))   # so Space does not add one by accident
+        self.assertIs(w.focusWidget(), w)   # so Space does not add one by accident
+        QTest.keyClick(w, Qt.Key.Key_Tab)
+        self.assertIs(w.focusWidget(), w.tabs.button(0))
         self.click(w.add_tab)
         self.click(w.looks.button(4))
         self.click(w.add_tab)
@@ -403,6 +405,31 @@ class EveryDesktop(WindowCase):
         state = {"desktops": [one, None, two], "options": engine.DEFAULT_OPTIONS}
         self.assertEqual([engine.choice_for(state, i).look for i in range(5)], ["win10", "win10", "macos", "win10", "win10"])
         self.assertTrue(engine.needs_watcher(state))
+
+
+class Design(WindowCase):
+    def test_every_page_fits_without_scrolling(self):
+        w = self.open()
+        bar = w.side_controls.parent().parent().verticalScrollBar()
+        for look in w.looks.buttons():
+            self.click(look)
+            for page in w.sides.buttons():
+                self.click(page)
+                self.assertEqual(bar.maximum(), 0, f"{look.name} {page.text()}")
+
+    def test_picked_tabs_can_be_read(self):
+        for look in LOOKS:
+            for mode in ("light", "dark"):
+                for accent in (None, "#ffff00", "#000000", "#cf4a8b"):
+                    s = tabs.parts(look.id, palette(Choice(look.id, mode, accent)))
+                    self.assertGreaterEqual(contrast(s["ink"], s["on"]), 4.4, f"{look.id} {mode} {accent}")
+
+    def test_arrow_keys_move_between_tabs(self):
+        w = self.open()
+        w.kinds.button(0).setFocus(Qt.FocusReason.TabFocusReason)
+        QTest.keyClick(w.kinds.button(0), Qt.Key.Key_Right)
+        QT.processEvents()
+        self.assertEqual((w.kinds.checkedId(), w.pages.currentWidget()), (1, w.empty))
 
 
 if __name__ == "__main__":

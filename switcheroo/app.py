@@ -7,12 +7,14 @@ from datetime import datetime
 from PyQt6.QtCore import QDate, QDir, QEvent, QLocale, QPointF, QRectF, QSize, QStandardPaths, Qt, QThread, QTime, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QFileDialog, QGridLayout,
-                             QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
+                             QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget, QStyle,
+                             QStyleOptionButton,
                              QTimeEdit, QToolButton, QVBoxLayout, QWidget)
 
 from . import daylight, engine, history, pictures, saved
 from .art import paint_desktop
 from .color import mix
+from . import tabs as tab_rows
 from .looks import BY_ID, ALIGNS, DOCK_MAX, DOCK_MIN, EDGES, LOOKS, Choice, in_mode, palette, taskbar
 
 ACCENTS = (("Blue", "#1f6fd6"), ("Teal", "#0f8b8d"), ("Green", "#3f8f3a"), ("Olive", "#8a8a2c"),
@@ -47,8 +49,8 @@ class Preview(QWidget):
     def paintEvent(self, _):
         if self.cache is None:
             ratio = self.devicePixelRatioF()
-            w = min(self.width(), self.height() * 1.6)
-            h = w / 1.6
+            w = min(self.width(), self.height() * 2)   # fills the column, as long as it still looks like a screen
+            h = min(self.height(), w / 1.3)
             r = QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h)
             if self.choice.auto and not self.unknown:   # day on one side, night on the other
                 day, night = (self.paint_mode(palette(in_mode(self.choice, m)), r, ratio) for m in ("light", "dark"))
@@ -246,6 +248,30 @@ class Swatch(QAbstractButton):
             p.drawEllipse(QRectF(2, 2, 26, 26))
 
 
+class Tick(QCheckBox):
+    """The built-in box is nearly invisible on a dark window while it is empty."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        box = QRectF(self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, self)).adjusted(.5, .5, -.5, -.5)
+        colors, p = self.palette(), QPainter(self)
+        ink = QColor(colors.color(QPalette.ColorRole.Text))
+        ink.setAlphaF(1 if self.isEnabled() else .45)
+        edge = QColor(ink)
+        edge.setAlphaF(.55 if self.isEnabled() else .25)
+        p.fillRect(box.adjusted(-1, -1, 1, 1), colors.color(QPalette.ColorRole.Window))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(edge, 1.2))
+        p.setBrush(colors.color(QPalette.ColorRole.Base))
+        p.drawRoundedRect(box, 2.5, 2.5)
+        if self.isChecked():
+            p.setPen(QPen(ink, 1.9, cap=Qt.PenCapStyle.RoundCap, join=Qt.PenJoinStyle.RoundJoin))
+            c, u = box.center(), box.width() / 13
+            p.drawPolyline([c + QPointF(-3.2 * u, .2 * u), c + QPointF(-.9 * u, 2.6 * u), c + QPointF(3.4 * u, -2.6 * u)])
+
+
 class Pick(QComboBox):
     """A short list. Scrolling the page over it does not change it."""
 
@@ -298,7 +324,6 @@ class Window(QWidget):
         self.resize(min(1120, room.width()), min(820, room.height() - 40))   # leave space for the title bar
 
         # Left: which desktop, the preview, the looks
-        self.tabs = QButtonGroup(self)
         tab_row = QHBoxLayout()
         tab_row.setSpacing(4)
         self.tab_name = QLabel("Desktop")
@@ -307,14 +332,13 @@ class Window(QWidget):
         self.add_tab.setToolTip("Add a desktop with its own look")
         self.add_tab.clicked.connect(self.add_desktop)
         tab_row.addWidget(self.tab_name)
-        for i in range(engine.MOST_DESKTOPS):   # fill_tabs shows as many as needed
-            b = QPushButton(checkable=True, objectName="tab")
+        desktops = tab_rows.Tabs([""] * engine.MOST_DESKTOPS, self.change_tab)   # fill_tabs shows as many as needed
+        self.tabs = desktops.group
+        for i, b in enumerate(self.tabs.buttons()):
             b.setAccessibleName(f"Desktop {i + 1}")
-            self.tabs.addButton(b, i)
-            tab_row.addWidget(b)
+        tab_row.addWidget(desktops)
         tab_row.addWidget(self.add_tab)
-        self.tabs.idClicked.connect(self.change_tab)
-        self.second = QCheckBox("Give this desktop its own look")
+        self.second = Tick("Give this desktop its own look")
         self.second.toggled.connect(self.toggle_second)
         tab_row.addSpacing(12)
         tab_row.addWidget(self.second)
@@ -364,14 +388,11 @@ class Window(QWidget):
         for w in (systems, shelf_scroll, self.empty, log_scroll, self.no_log):
             self.pages.addWidget(w)
         self.pages.setFixedHeight(systems.sizeHint().height())
-        self.kinds, look_row = QButtonGroup(self), QHBoxLayout()
-        look_row.setSpacing(4)
-        for i, name in enumerate(("Systems", "Saved looks", "History")):
-            b = QPushButton(name, checkable=True, objectName="tab")
-            self.kinds.addButton(b, i)
-            look_row.addWidget(b)
+        kinds, look_row = tab_rows.Tabs(("Systems", "Saved looks", "History"), self.change_page), QHBoxLayout()
+        look_row.setSpacing(6)
+        look_row.addWidget(kinds)
+        self.kinds = kinds.group
         self.kinds.button(0).setChecked(True)
-        self.kinds.idClicked.connect(self.change_page)
         look_row.addStretch()
         self.edit = QToolButton(text="Edit", popupMode=QToolButton.ToolButtonPopupMode.InstantPopup)
         edit_menu = QMenu(self.edit)
@@ -394,22 +415,12 @@ class Window(QWidget):
         left.addWidget(self.pages)
 
         # Right: adjustments
-        self.modes, mode_row = QButtonGroup(self), QHBoxLayout()
-        mode_row.setSpacing(4)
-        for i, name in enumerate(("Light", "Dark", "Auto")):
-            b = QPushButton(name, checkable=True, objectName="mode")
-            self.modes.addButton(b, i)
-            mode_row.addWidget(b)
-        self.modes.idClicked.connect(self.pick_mode)
+        mode_row = tab_rows.Tabs(("Light", "Dark", "Auto"), self.pick_mode, fill=True)
+        self.modes = mode_row.group
 
         # Shown for Auto only: follow the sun, or fixed times
-        self.schedules, kind = QButtonGroup(self), QHBoxLayout()
-        kind.setSpacing(4)
-        for i, name in enumerate(("Sunset", "Set times")):
-            b = QPushButton(name, checkable=True, objectName="mode")
-            self.schedules.addButton(b, i)
-            kind.addWidget(b)
-        self.schedules.idClicked.connect(lambda i: self.change_option("schedule", ("sun", "times")[i]))
+        kind = tab_rows.Tabs(("Sunset", "Set times"), lambda i: self.change_option("schedule", ("sun", "times")[i]), fill=True)
+        self.schedules = kind.group
         self.times, clocks = QWidget(), QGridLayout()
         self.clocks = {}
         for i, (key, text) in enumerate((("dark_from", "Dark from"), ("dark_until", "Until"))):
@@ -428,13 +439,15 @@ class Window(QWidget):
         self.auto_box, auto = QWidget(), QVBoxLayout()
         auto.setContentsMargins(0, 2, 0, 0)
         auto.setSpacing(6)
-        auto.addLayout(kind)
+        auto.addWidget(kind)
         auto.addWidget(self.times)
         auto.addWidget(self.hours)
         self.auto_box.setLayout(auto)
 
         self.swatches, colors = QButtonGroup(self), QGridLayout()
-        colors.setSpacing(4)
+        colors.setHorizontalSpacing(14)   # packed to the left, in line with the headings
+        colors.setVerticalSpacing(6)
+        colors.setColumnStretch(5, 1)
         self.own = Swatch("The look's own color", "#000000")
         self.custom = Swatch("Custom color", "#888888")
         for i, b in enumerate([self.own, *(Swatch(n, c) for n, c in ACCENTS)]):
@@ -465,16 +478,16 @@ class Window(QWidget):
 
         self.options = {}
         option_box = QGridLayout()
-        option_box.setVerticalSpacing(6)
+        option_box.setVerticalSpacing(10)
         for i, (key, text) in enumerate((("wallpaper", "Wallpaper"), ("lock", "Lock screen"), ("fonts", "Font"),
                                          ("icons", "Icons"), ("pointer", "Mouse pointer"), ("sounds", "Sounds"),
                                          ("panel", "Taskbar position and size"), ("drawer", "App drawer"), ("windows", "Window behavior"))):
-            c = QCheckBox(text)
+            c = Tick(text)
             c.setChecked(self.state["options"][key])
             c.toggled.connect(lambda on, k=key: self.change_option(k, on))
             c.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)   # never squashed
             self.options[key] = c
-            option_box.addWidget(c, i // 2 if i < 6 else i - 3, i % 2 if i < 6 else 0, 1, 1 if i < 6 else 2)
+            option_box.addWidget(c, i, 0)
 
         self.dock = self._slider(DOCK_MIN, DOCK_MAX, "Dock thickness", "thinner to thicker")
         self.dock.setValue(self.state["options"]["dock"])
@@ -484,16 +497,15 @@ class Window(QWidget):
                          lambda v: self.change_option("edge", v))
         self.align = Pick("Taskbar icons", list(zip(ALIGNS, ("As in the look", "Centered", "At the start"))),
                           lambda v: self.change_option("align", v))
-        self.hide_bar = QCheckBox("Hide until I point at it")
+        self.hide_bar = Tick("Hide until I point at it")
         self.hide_bar.toggled.connect(lambda on: self.change_option("hide", on))
         bar_box = QGridLayout()
-        bar_box.setVerticalSpacing(6)
+        bar_box.setVerticalSpacing(10)
         bar_box.setColumnStretch(1, 1)
         for i, (text, w) in enumerate((("Position", self.edge), ("App icons", self.align))):
             bar_box.addWidget(QLabel(text), i, 0)
             bar_box.addWidget(w, i, 1)
         bar_box.addWidget(self.hide_bar, 2, 0, 1, 2)
-        bar_box.addLayout(self._ends(self.dock, "Thinner", "Thicker"), 3, 0, 1, 2)
 
         self.status = QLabel(wordWrap=True, objectName="note")
         self.status.setMinimumHeight(54)
@@ -512,24 +524,41 @@ class Window(QWidget):
         self.restore = menu.addAction("Restore my original desktop", self.original)
         self.more.setMenu(menu)
 
-        # The adjustments scroll on a small screen; the buttons below them always stay in view.
+        # Light or dark, then three pages. They scroll on a small screen; the buttons below always stay in view.
+        self.bar_note = QLabel(wordWrap=True, objectName="note")
+        self.side_pages = QStackedWidget()
+        for rows in ((("Accent color", colors), (None, choose),
+                      ("Shade", self._ends(self.shade, "Darker", "Lighter")),
+                      ("Tint", self._ends(self.tint, "Neutral", "Tinted")),
+                      ("Wallpaper picture", photo_box)),
+                     ((None, self.bar_note), ("Taskbar or dock", bar_box),
+                      ("Thickness", self._ends(self.dock, "Thinner", "Thicker"))),
+                     (("Apply look also changes", option_box),)):
+            page, box = QWidget(), QVBoxLayout()
+            box.setContentsMargins(0, 0, 0, 0)
+            box.setSpacing(8)
+            for title, item in rows:
+                if title:
+                    if box.count() > 1:   # not after the note alone, which is mostly hidden
+                        box.addSpacing(12)
+                    box.addWidget(QLabel(title, objectName="heading"))
+                box.addWidget(item) if isinstance(item, QWidget) else box.addLayout(item)
+            box.addStretch()
+            page.setLayout(box)
+            self.side_pages.addWidget(page)
+        sides = tab_rows.Tabs(("Color", "Taskbar", "Also change"), self.side_pages.setCurrentIndex, fill=True)
+        self.sides = sides.group
+        self.sides.button(0).setChecked(True)
         tools, right = QVBoxLayout(), QVBoxLayout()
         tools.setSpacing(8)
-        tools.setContentsMargins(0, 0, 14, 0)
+        tools.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(8)
-        tools.addLayout(mode_row)
+        tools.addWidget(mode_row)
         tools.addWidget(self.auto_box)
-        for title, item in (("Accent color", colors), (None, choose),
-                            ("Shade", self._ends(self.shade, "Darker", "Lighter")),
-                            ("Tint", self._ends(self.tint, "Neutral", "Tinted")),
-                            ("Wallpaper picture", photo_box),
-                            ("Also change", option_box),
-                            ("Taskbar or dock", bar_box)):
-            if title:
-                tools.addSpacing(10)
-                tools.addWidget(QLabel(title, objectName="heading"))
-            tools.addWidget(item) if isinstance(item, QWidget) else tools.addLayout(item)
-        tools.addStretch()
+        tools.addSpacing(6)
+        tools.addWidget(sides)
+        tools.addSpacing(6)
+        tools.addWidget(self.side_pages, 1)
         inner = self.side_controls = QWidget()
         inner.setLayout(tools)
         scroll = QScrollArea(widgetResizable=True)
@@ -545,7 +574,7 @@ class Window(QWidget):
         right.addLayout(row)
         side = QWidget()
         side.setLayout(right)
-        side.setFixedWidth(264)
+        side.setFixedWidth(268)
         right.setContentsMargins(0, 0, 0, 0)
         self.side = side
 
@@ -559,6 +588,7 @@ class Window(QWidget):
         self.fill_shelf()
         self.fill_log()
         self.refresh()
+        self.setFocus()   # no ring on anything until a key is used
         self.night = QTimer(self, interval=60_000)   # the window follows the time of day too
         self.night.timeout.connect(lambda: self.choice.auto and not self.worker and self.refresh())
         self.night.start()
@@ -936,6 +966,9 @@ class Window(QWidget):
         self.edge.show_key("look" if has_bar and options["edge"] == "top" else options["edge"])
         self.align.show_key(options["align"])
         self.hide_bar.setChecked(options["hide"])
+        self.bar_note.setText("The taskbar is the same on every desktop. Change it on Desktop 1." if self.tab else
+                              "Tick Taskbar position and size under Also change to use these.")
+        self.bar_note.setVisible(self.tab > 0 or not options["panel"])
         for w in (self.dock, self.edge, self.align, self.hide_bar):
             w.setEnabled(self.tab == 0 and options["panel"])
         has_drawer = self.tab == 0 and options["panel"] and options["drawer"]
@@ -983,16 +1016,13 @@ class Window(QWidget):
             QLabel#heading {{ font-weight: 600; }}
             QLabel#note {{ color: {p['muted']}; font-size: 9pt; }}
             QPushButton, QToolButton {{ background: {p['button']}; border: 1px solid {p['border']}; border-radius: {r}px; padding: 7px 14px; }}
-            QPushButton#tab[slim="true"], QPushButton#add {{ padding: 7px 11px; }}
-            QPushButton#tab[slim="true"]:focus, QPushButton#add:focus {{ padding: 6px 10px; }}
-            QPushButton#tab[follows="true"] {{ color: {p['muted']}; border-style: dashed; }}
+            QPushButton#add {{ padding: 7px 11px; }} QPushButton#add:focus {{ padding: 6px 10px; }}
             QPushButton:hover, QToolButton:hover {{ background: {hover}; }}
             QPushButton:focus, QToolButton:focus {{ border: 2px solid {p['accent']}; padding: 6px 13px; }}
             QPushButton:disabled, QToolButton:disabled, QCheckBox:disabled {{ color: {mix(p['text'], p['window'], .5)}; }}
-            QPushButton#mode:checked, QPushButton#tab:checked, QPushButton#peek:checked:enabled, QPushButton#primary {{
-                background: {p['accent']}; color: {p['accent_fg']}; border-color: {p['accent']}; }}
-            QPushButton#mode:checked:focus, QPushButton#tab:checked:focus, QPushButton#peek:checked:focus, QPushButton#primary:focus {{ border-color: {p['text']}; }}
-            QPushButton#mode:checked:disabled {{ background: {faint}; color: {p['text']}; border-color: {p['border']}; }}
+            QPushButton#peek:checked:enabled {{ background: {mix(p['button'], p['text'], .15)}; font-weight: 600; }}
+            QPushButton#primary {{ background: {p['accent']}; color: {p['accent_fg']}; border-color: {p['accent']}; }}
+            QPushButton#primary:focus {{ border-color: {p['text']}; }}
             QPushButton#primary {{ font-weight: 600; padding: 10px; }}
             QPushButton#primary:disabled {{ background: {p['button']}; color: {p['muted']}; border-color: {p['border']}; }}
             QToolButton::menu-indicator {{ image: none; }}
@@ -1013,13 +1043,13 @@ class Window(QWidget):
             QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: {min(8, r)}px; background: {p['accent']}; }}
             QSlider::handle:horizontal:focus {{ border: 2px solid {p['text']}; width: 12px; height: 12px; }}
             QSlider::handle:horizontal:disabled {{ background: {faint}; }}
-            QScrollBar:vertical {{ width: 8px; border: none; }}
+            QScrollBar:vertical {{ width: 14px; margin-left: 6px; border: none; }}
             QScrollBar::handle:vertical {{ background: {faint}; border-radius: {min(4, r)}px; min-height: 40px; }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
             QMenu {{ border: 1px solid {p['border']}; padding: 4px; }}
             QMenu::item {{ padding: 6px 14px; }} QMenu::item:selected {{ background: {p['accent']}; color: {p['accent_fg']}; }}
-        """)
+        """ + tab_rows.style(look.id, p))
 
     # --- Work
 
