@@ -3,6 +3,7 @@ import sys
 from dataclasses import asdict
 
 from . import __version__, desktop_entry
+from .looks import ALIGNS, EDGES
 
 
 def main():
@@ -35,6 +36,9 @@ def main():
     a.add_argument("--tint", type=int, default=0, help="0 neutral to 100 tinted")
     a.add_argument("--picture", metavar="FILE", help="your own wallpaper")
     a.add_argument("--dock", type=int, help="dock thickness in percent, 50 to 130")
+    a.add_argument("--edge", choices=EDGES, help="which side of the screen the taskbar is on")
+    a.add_argument("--icons", choices=ALIGNS, help="where its icons are")
+    a.add_argument("--hide", action=argparse.BooleanOptionalAction, help="hide the taskbar until you point at it")
     a.add_argument("--desktop", type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
     if args.command in (None, "open"):
@@ -102,6 +106,9 @@ def main():
                 state["options"]["schedule"] = "sun"
             if args.dock is not None:
                 state["options"]["dock"] = max(DOCK_MIN, min(DOCK_MAX, args.dock))
+            for key, value in (("edge", args.edge), ("align", args.icons), ("hide", args.hide)):
+                if value is not None:
+                    state["options"][key] = value
             problems = engine.apply(state, print)
         elif args.command == "back":
             from . import history

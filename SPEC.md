@@ -36,3 +36,12 @@ The details behind the README, for whoever changes the code. Update it when beha
 - The whole menu is off while a change runs. Light, Dark and Auto are off if the desktop is not Switcheroo's.
 - A window that is open takes over changes made elsewhere when it becomes active, unless something was picked in it and
   not applied yet.
+
+## Taskbar or dock
+
+- Position, icon placement, hiding and thickness are shared by all looks and are not part of a saved look, except the
+  thickness. "As in the look" is the default, so nothing moves until the user asks.
+- Looks with a thin top bar ignore Top. The choice is kept for the looks that can use it.
+- Hiding applies to the taskbar or dock, never to the thin top bar. Turning it off shows only a panel that Switcheroo hid.
+- A taskbar on the left or right is at least 48 pixels wide, so the clock fits.
+- The start menu opens next to the taskbar, on whichever side it is, in the preview and for real.

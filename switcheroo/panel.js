@@ -43,6 +43,12 @@ var gone = [];
 function drop(w) { gone.push(w.id); w.remove(); }
 function kept(panel) { return panel.widgets().filter(function (w) { return gone.indexOf(w.id) < 0; }); }
 
+// Only a panel that was hidden here is shown again, so the user's own choice stays.
+function hide(panel, on) {
+    if (on) { panel.hiding = "autohide"; note(panel, "hid", "1"); }
+    else if (mark(panel, "hid") === "1") { panel.hiding = "none"; note(panel, "hid", ""); }
+}
+
 // Find the pieces
 panels().forEach(function (p) { if (mark(p, "bar") === "1") p.remove(); });   // from older versions
 var dock = panels().filter(function (p) { return mark(p, "dock") === "1"; })[0];
@@ -73,6 +79,7 @@ if (main) {
         launcher.currentConfigGroup = ["General"];
         launcher.writeConfig("look", spec.drawer);
         launcher.writeConfig("dark", spec.dark);
+        launcher.writeConfig("centered", spec.centered);
         launcher.reloadConfig();
     }
     if (!inHome(tasks)) { var b = copy(tasks, home, "org.kde.plasma.icontasks"); if (tasks) moved.push(tasks); tasks = b; }
@@ -85,10 +92,11 @@ if (main) {
         main.alignment = "center"; main.lengthMode = "fill"; main.floating = false; main.height = spec.barHeight;
         home.widgets(SPACER).forEach(drop);
         home.location = spec.location;
-        home.alignment = "center"; home.lengthMode = spec.fit ? "fit" : "fill"; home.floating = spec.floating; home.height = spec.height;
-        if (spec.location === "left") order(home, [tasks, launcher]);
-        else if (spec.centered && !spec.fit) order(home, [own(home, SPACER), launcher, tasks, own(home, SPACER)]);
-        else order(home, [launcher, tasks]);
+        home.alignment = spec.fit && !spec.centered ? "left" : "center"; home.lengthMode = spec.fit ? "fit" : "fill"; home.floating = spec.floating; home.height = spec.height;
+        hide(home, spec.hide);
+        hide(main, false);
+        var apps = spec.last ? [tasks, launcher] : [launcher, tasks];
+        order(home, spec.centered && !spec.fit ? [own(home, SPACER)].concat(apps, own(home, SPACER)) : apps);
         var rest = kept(main).filter(function (w) { return !clock || w.id !== clock.id; });
         if (spec.bar === "menu") order(main, [own(main, MENU), own(main, SPACER)].concat(rest, clock || []));
         if (spec.bar === "clock-left") order(main, [].concat(clock || [], own(main, SPACER), rest));
@@ -96,6 +104,7 @@ if (main) {
     } else {
         if (dock) dock.remove();
         main.location = spec.location;
+        hide(main, spec.hide);
         main.alignment = "center"; main.lengthMode = "fill"; main.floating = spec.floating; main.height = spec.height;
         var others = kept(main).filter(function (w) { return w.id !== launcher.id && w.id !== tasks.id; });
         order(main, (spec.centered ? [own(main, SPACER), launcher, tasks, own(main, SPACER)] : [launcher, tasks]).concat(others));

@@ -7,7 +7,7 @@ from PyQt6.QtGui import (QBrush, QColor, QFont, QImage, QLinearGradient, QPainte
 
 from .color import lighten, mix, oklab, from_oklab
 from .generate import BUTTON_GAP, BUTTON_SIZE, LIGHTS
-from .looks import BAR_HEIGHT, dock_height
+from .looks import BAR_HEIGHT, taskbar
 
 W, H = 2560, 1600
 
@@ -260,9 +260,9 @@ def _buttons(p, look, pal, area, k):
         x += w + gap
 
 
-def _bar(p, look, pal, rect, k, dock):
+def _bar(p, look, pal, rect, k, spec):
     """Draws the taskbar or dock and the thin top bar. Returns the space left for windows."""
-    spec, area = look.panel, QRectF(rect)
+    area, edge = QRectF(rect), spec["location"]
     p.setPen(Qt.PenStyle.NoPen)
     ink = QColor(pal["panel_fg"])
 
@@ -287,35 +287,40 @@ def _bar(p, look, pal, rect, k, dock):
             line(top.right() - (24 + i * 20) * k, y, 9, 9)
         area.setTop(top.bottom())
 
-    t, n = dock_height(look, dock) * k, len(TILES)
+    t, n = spec["height"] * k, len(TILES)
     size = min(t * .6, 46 * k)
     step = size * 1.42
-    if spec["location"] == "left":
-        bar = QRectF(area.left(), area.top(), t, area.height())
-        area.setLeft(bar.right())
-    elif spec["fit"]:
-        lift = 8 * k if spec["floating"] else 0
-        w = n * step + 24 * k
-        bar = QRectF(area.center().x() - w / 2, area.bottom() - t - lift, w, t)
-        area.setBottom(bar.top())
-    else:
-        bar = QRectF(area.left(), area.bottom() - t, area.width(), t)
-        area.setBottom(bar.top())
+    tall = edge in ("left", "right")
+    lift = 8 * k if spec["fit"] and spec["floating"] else 0
+    side = area.height() if tall else area.width()
+    long = n * step + 24 * k if spec["fit"] else side      # along the edge
+    ahead = (side - long) / 2 if spec["centered"] else lift if spec["fit"] else 0
+    bar = QRectF(area.right() - t - lift if edge == "right" else area.left() + (lift if tall else ahead),
+                 area.bottom() - t - lift if edge == "bottom" else area.top() + (ahead if tall else lift),
+                 t if tall else long, long if tall else t)
+    {"left": lambda: area.setLeft(bar.right()), "right": lambda: area.setRight(bar.left()),
+     "top": lambda: area.setTop(bar.bottom()), "bottom": lambda: area.setBottom(bar.top())}[edge]()
+    p.save()
+    if spec["hide"]:
+        p.setOpacity(.4)   # there only when pointed at
     p.setBrush(QColor(pal["panel"]))
     r = t * .28 if spec["fit"] else 0
     p.drawRoundedRect(bar, r, r)
     tile_r = {"winxp": .12, "win10": .05, "pixel": .5}.get(look.id, .26) * size
     for i, c in enumerate(TILES):
-        if spec["location"] == "left":
-            spot = QRectF(bar.center().x() - size / 2, bar.top() + step * (i + .25), size, size)
-        else:
-            start = bar.left() + 12 * k + step * .15 if spec["fit"] or not spec["centered"] else bar.center().x() - n * step / 2
-            spot = QRectF(start + i * step, bar.center().y() - size / 2, size, size)
+        at = 12 * k + step * .15 if spec["fit"] or not spec["centered"] else (long - n * step) / 2
+        at += i * step
+        spot = QRectF(bar.center().x() - size / 2, bar.top() + at, size, size) if tall else \
+            QRectF(bar.left() + at, bar.center().y() - size / 2, size, size)
         p.setBrush(QColor(pal["accent"] if i == 0 and look.id != "winxp" else c))
         p.drawRoundedRect(spot, tile_r, tile_r)
-    if not spec["bar"]:
+    if not spec["bar"] and tall:
+        line(bar.center().x() - 13 * k, bar.bottom() - 26 * k, 26, 4)
+        line(bar.center().x() - 9 * k, bar.bottom() - 14 * k, 18, 4)
+    elif not spec["bar"]:
         line(bar.right() - 66 * k, bar.center().y() - 6 * k, 48, 4)
         line(bar.right() - 58 * k, bar.center().y() + 6 * k, 40, 4)
+    p.restore()
     return area
 
 
@@ -372,10 +377,19 @@ def _window(p, look, pal, box, k, title):
 class _Drawer:
     """Draws the app drawer. Each method matches a layout in drawer/contents/ui."""
 
-    def __init__(self, p, look, pal, screen, area, k):
-        self.p, self.look, self.pal, self.screen, self.area, self.k = p, look, pal, screen, area, k
+    def __init__(self, p, look, pal, screen, area, k, spec):
+        self.p, self.look, self.pal, self.screen, self.area, self.k, self.spec = p, look, pal, screen, area, k, spec
         self.back, self.ink = QColor(pal["panel"]), QColor(pal["panel_fg"])
         self.icon_round = {"win10": .08, "winxp": .12, "pixel": .5}.get(look.id, .26)
+
+    def corner(self, w, h, gap=0):
+        """Where a start menu opens: next to the taskbar. Matches place() in main.qml."""
+        a, s, edge, centered = self.area, self.screen, self.spec["location"], self.spec["centered"]
+        if edge in ("left", "right"):
+            return (a.left() + gap if edge == "left" else a.right() - w - gap,
+                    a.center().y() - h / 2 if centered else a.top() + gap)
+        return (s.center().x() - w / 2 if centered else a.left() + gap,
+                a.top() + gap if edge == "top" else a.bottom() - h - gap)
 
     def soft(self, alpha, color=None):
         c = QColor(color or self.ink)
@@ -428,7 +442,7 @@ class _Drawer:
     def start11(self):
         k, a = self.k, self.area
         w, h = 470 * k, min(430 * k, a.height() - 20 * k)
-        x, y, pad = a.center().x() - w / 2, a.bottom() - h - 10 * k, 22 * k
+        (x, y), pad = self.corner(w, h, 10 * k), 22 * k
         self.shadow(x, y, w, h, 9 * k)
         self.box(x, y, w, h, self.back, 9 * k, self.soft(.18))
         self.search(x + pad, y + pad * .8, w - 2 * pad, 26 * k)
@@ -462,7 +476,7 @@ class _Drawer:
     def start10(self):
         k, a = self.k, self.area
         w, h = 520 * k, min(430 * k, a.height() - 16 * k)
-        x, y = a.left(), a.bottom() - h
+        x, y = self.corner(w, h)
         self.box(x, y, w, h, self.back)
         for i in range(4):
             self.box(x + 12 * k, y + h - (148 - i * 31) * k, 13 * k, 13 * k, self.soft(.6), (6.5 if i == 0 else 2) * k)
@@ -488,7 +502,7 @@ class _Drawer:
     def startxp(self):
         k, a, dark = self.k, self.area, self.pal["dark"]
         w, h = 330 * k, min(390 * k, a.height() - 14 * k)
-        x, y, head, foot = a.left(), a.bottom() - h, 48 * k, 34 * k
+        (x, y), head, foot = self.corner(w, h), 48 * k, 34 * k
         paper = QColor("#25272d" if dark else "#ffffff")
         side = QColor(mix(paper.name(), self.pal["panel"], .55 if dark else .22))
         text, light = "#f0f0f0" if dark else "#1b1b1b", lighten(self.pal["panel"], .08)
@@ -591,9 +605,10 @@ class _Drawer:
 VEILS = {"macos": "#8c14141e", "ipad": "#80202433", "pixel": "#59000000", "ubuntu": "#f0262626", "popos": "#59000000"}
 
 
-def paint_desktop(p, rect, look, pal, title="Files", wallpaper=True, dock=100, drawer=False, picture=None):
+def paint_desktop(p, rect, look, pal, title="Files", wallpaper=True, spec=None, drawer=False, picture=None):
     """A small working picture of the look. Sizes match a 1280 pixel wide screen."""
     k = rect.width() / 1280 * 1.35
+    spec = spec or taskbar(look)
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     if wallpaper and picture:   # cropped to fill, as Plasma does
@@ -612,10 +627,10 @@ def paint_desktop(p, rect, look, pal, title="Files", wallpaper=True, dock=100, d
         veil = VEILS.get(look.id)
         if veil:   # these cover the taskbar too
             p.fillRect(rect, QColor(veil))
-        _Drawer(p, look, pal, rect, rect if veil else _bar(p, look, pal, rect, k, dock), k).paint()
+        _Drawer(p, look, pal, rect, rect if veil else _bar(p, look, pal, rect, k, spec), k, spec).paint()
         p.restore()
         return
-    area = _bar(p, look, pal, rect, k, dock)
+    area = _bar(p, look, pal, rect, k, spec)
     w, h = area.width() * .56, min(area.height() * .74, 340 * k)
     _window(p, look, pal, QRectF(area.center().x() - w / 2, area.center().y() - h / 2, w, h), k, title)
     p.restore()

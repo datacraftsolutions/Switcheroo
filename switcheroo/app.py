@@ -6,14 +6,14 @@ from datetime import datetime
 
 from PyQt6.QtCore import QDate, QDir, QEvent, QLocale, QPointF, QRectF, QSize, QStandardPaths, Qt, QThread, QTime, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
-from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QFileDialog, QGridLayout,
+from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QFileDialog, QGridLayout,
                              QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                              QTimeEdit, QToolButton, QVBoxLayout, QWidget)
 
 from . import daylight, engine, history, pictures, saved
 from .art import paint_desktop
 from .color import mix
-from .looks import BY_ID, DOCK_MAX, DOCK_MIN, LOOKS, Choice, in_mode, palette
+from .looks import BY_ID, ALIGNS, DOCK_MAX, DOCK_MIN, EDGES, LOOKS, Choice, in_mode, palette, taskbar
 
 ACCENTS = (("Blue", "#1f6fd6"), ("Teal", "#0f8b8d"), ("Green", "#3f8f3a"), ("Olive", "#8a8a2c"),
            ("Orange", "#e0662a"), ("Red", "#c9353f"), ("Pink", "#cf4a8b"), ("Purple", "#7a55c7"))
@@ -24,7 +24,7 @@ class Preview(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.choice, self.pal, self.wallpaper, self.dock, self.cache = Choice(), palette(Choice()), True, 100, None
+        self.choice, self.pal, self.wallpaper, self.spec, self.cache = Choice(), palette(Choice()), True, None, None
         self.drawer, self.unknown = False, False
         self.setMinimumSize(480, 300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -34,9 +34,9 @@ class Preview(QWidget):
         self.setAccessibleName("No preview: Switcheroo did not make this desktop")
         self.update()
 
-    def show_choice(self, choice, pal, wallpaper, dock, drawer):
+    def show_choice(self, choice, pal, wallpaper, spec, drawer):
         self.drawer, self.unknown = drawer, False
-        self.choice, self.pal, self.wallpaper, self.dock, self.cache = choice, pal, wallpaper, dock, None
+        self.choice, self.pal, self.wallpaper, self.spec, self.cache = choice, pal, wallpaper, spec, None
         look = BY_ID[choice.look]
         self.setAccessibleName(f"Preview of {look.name}{' with the app drawer open' if drawer else ''}, {'light by day, dark at night' if choice.auto else choice.mode}")
         self.update()
@@ -83,7 +83,7 @@ class Preview(QWidget):
         name = engine.installed_font(look.fonts)
         if name:
             p.setFont(QFont(name))
-        paint_desktop(p, r, look, pal, look.name, self.wallpaper, self.dock, self.drawer,
+        paint_desktop(p, r, look, pal, look.name, self.wallpaper, self.spec, self.drawer,
                       pictures.load(self.choice.picture))
         p.end()
         return picture
@@ -244,6 +244,32 @@ class Swatch(QAbstractButton):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(self.ring), 2, Qt.PenStyle.SolidLine if self.isChecked() else Qt.PenStyle.DotLine))
             p.drawEllipse(QRectF(2, 2, 26, 26))
+
+
+class Pick(QComboBox):
+    """A short list. Scrolling the page over it does not change it."""
+
+    def __init__(self, name, items, change):
+        super().__init__()
+        self.keys = [k for k, _ in items]
+        self.addItems([text for _, text in items])
+        self.setAccessibleName(name)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.activated.connect(lambda i: change(self.keys[i]))
+
+    def show_key(self, key):
+        self.setCurrentIndex(self.keys.index(key))
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)   # the style sheet leaves the arrow out
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(self.palette().color(QPalette.ColorRole.Text), 1.6, cap=Qt.PenCapStyle.RoundCap, join=Qt.PenJoinStyle.RoundJoin))
+        c = QPointF(self.width() - 16, self.height() / 2 + 2)
+        p.drawPolyline([c + QPointF(-4, -4), c, c + QPointF(4, -4)])
 
 
 class Worker(QThread):
@@ -447,6 +473,21 @@ class Window(QWidget):
         self.dock.setValue(self.state["options"]["dock"])
         self.dock.valueChanged.connect(lambda v: self.change_option("dock", v))
 
+        self.edge = Pick("Taskbar position", list(zip(EDGES, ("As in the look", "Bottom", "Top", "Left", "Right"))),
+                         lambda v: self.change_option("edge", v))
+        self.align = Pick("Taskbar icons", list(zip(ALIGNS, ("As in the look", "Centered", "At the start"))),
+                          lambda v: self.change_option("align", v))
+        self.hide_bar = QCheckBox("Hide until I point at it")
+        self.hide_bar.toggled.connect(lambda on: self.change_option("hide", on))
+        bar_box = QGridLayout()
+        bar_box.setVerticalSpacing(6)
+        bar_box.setColumnStretch(1, 1)
+        for i, (text, w) in enumerate((("Position", self.edge), ("App icons", self.align))):
+            bar_box.addWidget(QLabel(text), i, 0)
+            bar_box.addWidget(w, i, 1)
+        bar_box.addWidget(self.hide_bar, 2, 0, 1, 2)
+        bar_box.addLayout(self._ends(self.dock, "Thinner", "Thicker"), 3, 0, 1, 2)
+
         self.status = QLabel(wordWrap=True, objectName="note")
         self.status.setMinimumHeight(54)
         self.status.setAlignment(Qt.AlignmentFlag.AlignBottom)
@@ -476,7 +517,7 @@ class Window(QWidget):
                             ("Tint", self._ends(self.tint, "Neutral", "Tinted")),
                             ("Wallpaper picture", photo_box),
                             ("Also change", option_box),
-                            ("Dock thickness", self._ends(self.dock, "Thinner", "Thicker"))):
+                            ("Taskbar or dock", bar_box)):
             if title:
                 tools.addSpacing(10)
                 tools.addWidget(QLabel(title, objectName="heading"))
@@ -780,7 +821,8 @@ class Window(QWidget):
         pal = palette(choice)
         if past.state:
             options = past.state["options"]
-            self.preview.show_choice(past.choice, pal, options["wallpaper"], options["dock"] if options["panel"] else 100, False)
+            self.preview.show_choice(past.choice, pal, options["wallpaper"],
+                                     taskbar(BY_ID[choice.look], options if options["panel"] else None), False)
         else:
             self.preview.show_unknown()
         self.dress(pal, BY_ID[choice.look])
@@ -846,12 +888,19 @@ class Window(QWidget):
         self.options["drawer"].setEnabled(self.tab == 0 and self.state["options"]["panel"])
         options = self.state["options"]
         self.dock.setValue(options["dock"])
-        self.dock.setEnabled(self.tab == 0 and options["panel"])
+        has_bar = bool(BY_ID[choice.look].panel["bar"])
+        self.edge.model().item(EDGES.index("top")).setEnabled(not has_bar)
+        self.edge.setToolTip("This look has its own bar at the top" if has_bar else "")
+        self.edge.show_key("look" if has_bar and options["edge"] == "top" else options["edge"])
+        self.align.show_key(options["align"])
+        self.hide_bar.setChecked(options["hide"])
+        for w in (self.dock, self.edge, self.align, self.hide_bar):
+            w.setEnabled(self.tab == 0 and options["panel"])
         has_drawer = self.tab == 0 and options["panel"] and options["drawer"]
         self.peek.setEnabled(has_drawer)
         self.peek.setToolTip("" if has_drawer else "Tick App drawer under Also change first")
         # Desktop 2 keeps Desktop 1's taskbar, and an unchanged taskbar is not resized.
-        self.preview.show_choice(choice, pal, options["wallpaper"], options["dock"] if options["panel"] else 100,
+        self.preview.show_choice(choice, pal, options["wallpaper"], taskbar(BY_ID[choice.look], options if options["panel"] else None),
                                  self.peek.isChecked() and has_drawer)
         self.dress(pal, BY_ID[choice.look])
         self.mark_past(pal)
@@ -905,6 +954,13 @@ class Window(QWidget):
             QTimeEdit {{ background: {p['view']}; border: 1px solid {p['border']}; border-radius: {r}px; padding: 6px 8px;
                 selection-background-color: {p['accent']}; selection-color: {p['accent_fg']}; }}
             QTimeEdit:focus {{ border: 2px solid {p['accent']}; padding: 5px 7px; }}
+            QComboBox {{ background: {p['button']}; border: 1px solid {p['border']}; border-radius: {r}px; padding: 5px 10px; }}
+            QComboBox::drop-down {{ border: none; width: 26px; }} QComboBox::down-arrow {{ image: none; }}
+            QComboBox:hover {{ background: {hover}; }}
+            QComboBox:focus {{ border: 2px solid {p['accent']}; padding: 4px 9px; }}
+            QComboBox:disabled {{ color: {mix(p['text'], p['window'], .5)}; }}
+            QComboBox QAbstractItemView {{ background: {p['view']}; border: 1px solid {p['border']}; padding: 4px;
+                selection-background-color: {p['accent']}; selection-color: {p['accent_fg']}; }}
             QCheckBox {{ spacing: 8px; padding: 2px; }}
             QCheckBox:focus {{ text-decoration: underline; }}
             QSlider {{ height: 26px; }}

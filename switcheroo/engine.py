@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import daylight, generate
 from . import windows as window_rules
-from .looks import BAR_HEIGHT, BY_ID, DOCK_MAX, DOCK_MIN, Choice, dock_height, in_mode, palette
+from .looks import ALIGNS, BAR_HEIGHT, BY_ID, DOCK_MAX, DOCK_MIN, EDGES, Choice, in_mode, palette, taskbar
 
 HOME = Path.home()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
@@ -46,6 +46,7 @@ SINGLE_KEYS = {
     "lock_preview": ("kscreenlockerrc", LOCK_IMAGE, "PreviewImage"),
 }
 DEFAULT_OPTIONS = dict(wallpaper=True, fonts=True, icons=True, pointer=True, sounds=True, lock=True, windows=True, panel=True, drawer=True, dock=100,   # dock is a percentage
+                       edge="look", align="look", hide=False,   # where the taskbar goes, see looks.taskbar
                        schedule="sun", dark_from="19:00", dark_until="07:00")   # for looks that follow the time of day
 
 
@@ -191,6 +192,8 @@ def read_state(path):
                 state["options"][k] = max(DOCK_MIN, min(DOCK_MAX, int(v)))
             elif k == "schedule":
                 state["options"][k] = "times" if v == "times" else "sun"
+            elif k in ("edge", "align"):
+                state["options"][k] = v if v in (EDGES if k == "edge" else ALIGNS) else "look"
             elif k in ("dark_from", "dark_until"):
                 daylight.minutes(v)   # raises an error unless it is a time
                 state["options"][k] = v
@@ -556,8 +559,7 @@ def _install(source, target):
 
 
 def arrange_panel(look, options, dark):
-    spec = dict(look.panel, height=dock_height(look, options["dock"]),
-                drawer=look.id if options["drawer"] else "", dark=dark)
+    spec = dict(taskbar(look, options), drawer=look.id if options["drawer"] else "", dark=dark)
     updated = options["drawer"] and install_drawer()
     here = Path(__file__)
     plasma_script(panel_script(spec))

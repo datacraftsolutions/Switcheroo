@@ -102,6 +102,12 @@ To share one, pick it, then choose Edit and "Save as a file to share". The other
 double-clicking it, or with Open a look file. The file holds only the look's name and settings. Fonts and icons are not
 included, so it can look a little different on a computer that does not have the same ones.
 
+## Taskbar and dock
+
+Under Taskbar or dock you can move it to another side of the screen, center its icons or put them at the start, hide it
+until you point at it, and make it thicker or thinner. These stay when you pick another look. Looks with a thin bar at
+the top, such as macOS, keep that bar there, so their dock cannot go to the top too.
+
 ## Tray icon
 
 Choose More, then "Show in the system tray". Its menu switches between light, dark and auto, applies a saved look or
@@ -126,6 +132,7 @@ press Go back to this desktop. This puts back its colors, taskbar, wallpaper and
     switcheroo apply win11 --auto --dark-from 19:30 --dark-until 7:00
     switcheroo saved      list your saved looks
     switcheroo use "Night work"
+    switcheroo apply win11 --edge left --icons start --hide
     switcheroo apply ipad --picture ~/Pictures/lake.jpg
     switcheroo apply macos --dark --accent "#3a7bd5" --shade -20 --tint 30 --dock 70
 

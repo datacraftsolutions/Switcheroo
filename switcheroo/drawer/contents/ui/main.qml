@@ -191,11 +191,21 @@ PlasmoidItem {
         visualParent: null
 
         function place() {
-            const screen = root.safe;
+            const free = root.safe, edge = root.Plasmoid.location, centered = root.Plasmoid.configuration.centered;
             const full = root.Plasmoid.containment.corona.screenGeometry(root.Plasmoid.containment.screen);
             const w = popupLoader.width, h = popupLoader.height, gap = root.look === "win11" ? 10 : 0;
-            x = full.x + (root.look === "win11" ? Math.round((full.width - w) / 2) : 0);
-            y = full.y + screen.y + screen.height - h - gap;
+            // A taskbar that hides itself is not taken off the free area, so its thickness is counted here.
+            const left = Math.max(free.x, edge === PlasmaCore.Types.LeftEdge ? root.width : 0);
+            const top = Math.max(free.y, edge === PlasmaCore.Types.TopEdge ? root.height : 0);
+            const right = Math.min(free.x + free.width, full.width - (edge === PlasmaCore.Types.RightEdge ? root.width : 0));
+            const bottom = Math.min(free.y + free.height, full.height - (edge === PlasmaCore.Types.BottomEdge ? root.height : 0));
+            if (edge === PlasmaCore.Types.LeftEdge || edge === PlasmaCore.Types.RightEdge) {
+                x = full.x + (edge === PlasmaCore.Types.LeftEdge ? left + gap : right - w - gap);
+                y = full.y + (centered ? Math.round((top + bottom - h) / 2) : top + gap);
+            } else {
+                x = full.x + (centered ? Math.round((full.width - w) / 2) : left + gap);
+                y = full.y + (edge === PlasmaCore.Types.TopEdge ? top + gap : bottom - h - gap);
+            }
         }
         mainItem: Loader {
             id: popupLoader

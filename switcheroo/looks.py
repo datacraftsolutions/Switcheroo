@@ -37,9 +37,9 @@ def dock_height(look, percent):
     return max(24, round(look.panel["height"] * percent / 100))
 
 
-def _panel(location="bottom", height=48, fit=False, floating=False, centered=True, bar=None):
+def _panel(location="bottom", height=48, fit=False, floating=False, centered=True, bar=None, last=False):
     return dict(location=location, height=height, fit=fit, floating=floating,
-                centered=centered, bar=bar)
+                centered=centered, bar=bar, last=last)   # last: the app drawer comes after the apps
 
 
 _BREEZE_L, _BREEZE_D = ("Yaru", "breeze"), ("Yaru-dark", "breeze-dark")
@@ -92,7 +92,7 @@ LOOKS = [
          dict(window="#fafafa", view="#ffffff", button="#ececec", title="#ebebeb", panel="#f0eeee"),
          dict(window="#2c2c2c", view="#1d1d1d", button="#3d3d3d", title="#303030", panel="#1b1b1b"),
          ("Ubuntu Sans", "Ubuntu", "Noto Sans"), _BREEZE_L, _BREEZE_D,
-         12, 38, "discs", panel=_panel("left", 64, centered=False, bar="clock-center")),
+         12, 38, "discs", panel=_panel("left", 64, centered=False, bar="clock-center", last=True)),
     Look("popos", "Pop!_OS", "#00818f",
          dict(window="#e6e6e6", view="#f5f5f5", button="#d9d9d9", title="#dcdcdc", panel="#dedede"),
          dict(window="#1b1b1b", view="#272727", button="#3a3a3a", title="#232323", panel="#1b1b1b"),
@@ -102,6 +102,24 @@ LOOKS = [
          8, 34, "plain", panel=_panel(height=56, fit=True, bar="clock-center")),
 ]
 BY_ID = {l.id: l for l in LOOKS}
+
+
+EDGES = ("look", "bottom", "top", "left", "right")   # "look" is the look's own
+ALIGNS = ("look", "center", "start")
+
+
+def taskbar(look, options=None):
+    """Where the taskbar or dock goes: the look's own way, with the user's changes."""
+    o = options or {}
+    spec = dict(look.panel, height=dock_height(look, o.get("dock", 100)), hide=bool(o.get("hide")))
+    edge, align = o.get("edge", "look"), o.get("align", "look")
+    if edge != "look" and not (edge == "top" and spec["bar"]):   # the thin bar is there already
+        spec["location"] = edge
+    if align != "look":
+        spec["centered"] = align == "center"
+    if spec["location"] in ("left", "right") and not spec["bar"]:
+        spec["height"] = max(48, spec["height"])   # a narrower one cuts off the clock
+    return spec
 
 
 @dataclass

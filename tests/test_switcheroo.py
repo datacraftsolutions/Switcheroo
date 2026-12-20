@@ -27,7 +27,7 @@ os.environ["XDG_CONFIG_HOME"], os.environ["XDG_DATA_HOME"] = TMP.name + "/config
 from switcheroo import chimes, daylight, engine, generate, pointers, saved, windows   # noqa: E402
 from switcheroo.art import paint_desktop   # noqa: E402
 from switcheroo.color import contrast, from_oklab, oklab, rgb   # noqa: E402
-from switcheroo.looks import LOOKS, Choice, dock_height, palette   # noqa: E402
+from switcheroo.looks import LOOKS, Choice, dock_height, palette, taskbar   # noqa: E402
 
 
 class Colors(unittest.TestCase):
@@ -70,7 +70,7 @@ class Files(unittest.TestCase):
     def test_panel_script_has_every_setting_it_uses(self):
         import re
         for look in LOOKS:
-            script = engine.panel_script(dict(look.panel, drawer=look.id, dark=False))
+            script = engine.panel_script(dict(taskbar(look), drawer=look.id, dark=False))
             spec = json.loads(script.split("\n")[0][len("var spec = "):-1])
             self.assertLessEqual(set(re.findall(r"spec\.(\w+)", script)), set(spec))
 

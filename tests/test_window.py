@@ -7,13 +7,15 @@ from unittest import mock
 
 import test_switcheroo   # noqa: F401  (sets up the throwaway home)
 import desk
-from PyQt6.QtCore import QEvent, QPoint, Qt
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
+from PyQt6.QtGui import QImage, QPainter, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from switcheroo import app, engine, history, pictures, saved, tray
 from switcheroo.color import rgb
-from switcheroo.looks import Choice
+from switcheroo.art import paint_desktop
+from switcheroo.looks import ALIGNS, EDGES, LOOKS, Choice, palette, taskbar
 
 QT = QApplication.instance() or QApplication(["test"])
 QT.setStyle("Fusion")
@@ -276,6 +278,68 @@ class TrayIcon(WindowCase):
             engine.save_state(dict(w.state, desktops=[asdict(Choice("win10")), None]))
             QT.sendEvent(w, QEvent(QEvent.Type.ActivationChange))
             self.assertEqual(w.choice.look, "macos")   # picked here and not applied yet
+
+
+class Taskbar(WindowCase):
+    def reach(self, w, widget):
+        w.side_controls.parent().parent().ensureWidgetVisible(widget)
+        QT.processEvents()
+
+    def test_picking_a_place(self):
+        w = self.open()
+        self.reach(w, w.hide_bar)
+        before = w.preview.grab().toImage()
+        w.edge.setFocus()
+        QTest.keyClick(w.edge, Qt.Key.Key_L)   # Left
+        self.assertEqual(w.state["options"]["edge"], "left")
+        self.assertNotEqual(w.preview.grab().toImage(), before)
+        self.tick(w.hide_bar)
+        self.assertTrue(w.state["options"]["hide"])
+        engine.save_state(w.state)
+        self.assertEqual(engine.load_state()["options"], w.state["options"])
+        self.reach(w, w.options["panel"])
+        self.tick(w.options["panel"])
+        self.assertFalse(w.edge.isEnabled() or w.align.isEnabled() or w.hide_bar.isEnabled())
+
+    def test_no_second_bar_at_the_top(self):
+        w = self.open()
+        w.edge.setFocus()
+        QTest.keyClick(w.edge, Qt.Key.Key_T)
+        self.assertEqual(w.state["options"]["edge"], "top")
+        self.assertEqual(w.preview.spec["location"], "top")
+        self.click(w.looks.button(3))   # macOS has its menu bar there
+        self.assertEqual((w.preview.spec["location"], w.edge.currentText()), ("bottom", "As in the look"))
+        self.click(w.looks.button(1))   # and the choice is still there for the others
+        self.assertEqual((w.preview.spec["location"], w.edge.currentText()), ("top", "Top"))
+
+    def test_scrolling_past_changes_nothing(self):
+        w = self.open()
+        self.reach(w, w.edge)
+        spot = QPointF(w.edge.rect().center())
+        QT.sendEvent(w.edge, QWheelEvent(spot, QPointF(w.edge.mapToGlobal(spot.toPoint())), QPoint(), QPoint(0, -120),
+                                         Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                                         Qt.ScrollPhase.NoScrollPhase, False))
+        self.assertEqual(w.state["options"]["edge"], "look")
+
+    def test_every_combination_draws(self):
+        for look in LOOKS:
+            own = taskbar(look)
+            self.assertEqual((own["location"], own["centered"], own["hide"]),
+                             (look.panel["location"], look.panel["centered"], False))
+            for edge in EDGES:
+                for align in ALIGNS:
+                    spec = taskbar(look, dict(edge=edge, align=align, hide=True, dock=50))
+                    self.assertGreaterEqual(spec["height"], 24)
+                    for drawer in (False, True):
+                        img = QImage(320, 200, QImage.Format.Format_RGB32)
+                        p = QPainter(img)
+                        paint_desktop(p, QRectF(0, 0, 320, 200), look, palette(Choice(look.id)), spec=spec, drawer=drawer)
+                        p.end()
+
+    def test_unknown_places_are_ignored(self):
+        engine.save_state(dict(engine.load_state(), options=dict(engine.DEFAULT_OPTIONS, edge="middle", align=3, dock=70)))
+        options = engine.load_state()["options"]
+        self.assertEqual((options["edge"], options["align"], options["dock"]), ("look", "look", 70))
 
 
 if __name__ == "__main__":
