@@ -32,7 +32,7 @@ Priority: optional
 Maintainer: Switcheroo <switcheroo@localhost>
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: python3 (>= 3.11), python3-pyqt6, plasma-desktop (>= 4:6.0), plasma-workspace (>= 4:6.0), kwin-style-aurorae | kwin-common (<< 4:6.4~), libkf6config-bin, libglib2.0-bin, fontconfig, systemd
-Recommends: fonts-inter, fonts-noto-core, fonts-roboto, fonts-ubuntu, fonts-open-sans, papirus-icon-theme, yaru-theme-icon
+Recommends: qt6-image-formats-plugins, qt6-svg-plugins, fonts-inter, fonts-noto-core, fonts-roboto, fonts-ubuntu, fonts-open-sans, papirus-icon-theme, yaru-theme-icon
 Description: make your desktop look like another system
  Switcheroo makes KDE Plasma 6 look like Windows 11, Windows 10, Windows XP,
  macOS, iPad, Pixel Tablet, Ubuntu or Pop!_OS, in light or dark, with your own
