@@ -31,6 +31,7 @@ def main():
     a.add_argument("--accent", help="color such as #3a7bd5")
     a.add_argument("--shade", type=int, default=0, help="-100 darker to 100 lighter")
     a.add_argument("--tint", type=int, default=0, help="0 neutral to 100 tinted")
+    a.add_argument("--picture", metavar="FILE", help="your own wallpaper")
     a.add_argument("--dock", type=int, help="dock thickness in percent, 50 to 130")
     a.add_argument("--desktop", type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
@@ -75,9 +76,11 @@ def main():
                 state["options"]["dock"] = item.dock
             problems = engine.apply(state, print)
         elif args.command == "apply":
+            from . import pictures
             state = engine.load_state()
             state["desktops"][args.desktop - 1] = asdict(Choice(
-                args.look, "dark" if args.dark else "light", args.accent, args.shade, args.tint, args.auto))
+                args.look, "dark" if args.dark else "light", args.accent, args.shade, args.tint, args.auto,
+                pictures.keep(args.picture) if args.picture else None))
             if bool(args.dark_from) != bool(args.dark_until):
                 raise ValueError("Use --dark-from and --dark-until together")
             if args.dark_from:

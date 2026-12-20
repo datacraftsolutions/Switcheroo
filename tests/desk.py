@@ -38,3 +38,26 @@ def some_history():
     past("20261218-201000", Choice("win11"), scheme="BreezeDark")   # colors picked elsewhere since
     past("20261219-120500", Choice("popos", "dark", "#cf4a8b"))
     past("20261219-221900", Choice("pixel"), dock=70)
+
+
+def photo(name="lake.jpg", colors=("#f3a25a", "#c2545c", "#1d4e5f", "#0f2c3a"), size=(1600, 1000)):
+    """A made-up landscape picture."""
+    from PyQt6.QtCore import QPointF, Qt
+    from PyQt6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPolygonF
+    w, h = size
+    img = QImage(w, h, QImage.Format.Format_RGB32)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    sky = QLinearGradient(0, 0, 0, h)
+    sky.setColorAt(0, QColor(colors[1]))
+    sky.setColorAt(.6, QColor(colors[0]))
+    p.fillRect(img.rect(), sky)
+    p.setPen(Qt.PenStyle.NoPen)
+    for color, base, tops in ((colors[2], .62, (.5, .34, .52, .4, .55)), (colors[3], .78, (.7, .62, .56, .68, .6))):
+        p.setBrush(QColor(color))
+        p.drawPolygon(QPolygonF([QPointF(0, h), *(QPointF(w * i / 4, h * t) for i, t in enumerate(tops)), QPointF(w, h)]))
+    p.end()
+    path = Path(tempfile.gettempdir()) / Path(os.environ["XDG_DATA_HOME"]).parent.name / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(str(path))
+    return path

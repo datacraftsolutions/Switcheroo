@@ -39,13 +39,14 @@ def suggest(choice):
 
 
 def _pack(item):
+    """For the user's own list. A shared file leaves the picture out, see export_to."""
     return {"name": item.name, **asdict(item.choice), "dock": item.dock}
 
 
-def _unpack(d):
+def _unpack(d, picture=None):
     """Files can come from anyone, so nothing is used without checking it."""
     choice = Choice(d["look"], d.get("mode", "light"), d.get("accent"), d.get("shade", 0), d.get("tint", 0),
-                    d.get("auto") is True)
+                    d.get("auto") is True, picture)
     return Saved(clean_name(d["name"]), choice, max(DOCK_MIN, min(DOCK_MAX, int(d.get("dock", 100)))))
 
 
@@ -58,7 +59,7 @@ def load():
     items = []
     for row in rows:
         try:
-            items.append(_unpack(row))
+            items.append(_unpack(row, row.get("picture")))
         except (SwitcherooError, *BAD):
             pass
     return items
@@ -109,8 +110,9 @@ def export_to(item, path):
     path = Path(path)
     if path.suffix != SUFFIX:
         path = path.with_name(path.name + SUFFIX)
+    data = {k: v for k, v in _pack(item).items() if k != "picture"}
     try:
-        write(path, json.dumps({"switcheroo_look": 1, **_pack(item)}, indent=2, ensure_ascii=False))
+        write(path, json.dumps({"switcheroo_look": 1, **data}, indent=2, ensure_ascii=False))
     except OSError as e:
         raise SwitcherooError(f"Could not save the file: {e.strerror}") from e
     return path

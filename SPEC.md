@@ -18,3 +18,12 @@ The details behind the README, for whoever changes the code. Update it when beha
   Leaving the page, or changing desktop tab, lets go of it.
 - Going back saves the current desktop first, so it can be undone. The one picked is never tidied away while this runs.
 - Damaged snapshots are left out of the list.
+
+## Own wallpaper picture
+
+- A picture belongs to a desktop's look, like its accent color. Picking another system keeps it.
+- It is copied to `~/.local/share/switcheroo/pictures` under a name made from its contents.
+- A copy is deleted at the next apply once no desktop, saved look or snapshot uses it and it is over a day old.
+- If the copy is gone, the look's own wallpaper is used.
+- Files to share never contain it, and one found in an opened file is ignored.
+- Looks without a picture keep the same theme names as in 1.4.4, so updating does not reapply anything.

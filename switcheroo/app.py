@@ -3,13 +3,13 @@ import sys
 from dataclasses import asdict
 from datetime import datetime
 
-from PyQt6.QtCore import QDate, QDir, QEvent, QLocale, QPointF, QRectF, QSize, Qt, QThread, QTime, QTimer, pyqtSignal
+from PyQt6.QtCore import QDate, QDir, QEvent, QLocale, QPointF, QRectF, QSize, QStandardPaths, Qt, QThread, QTime, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QFileDialog, QGridLayout,
                              QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                              QTimeEdit, QToolButton, QVBoxLayout, QWidget)
 
-from . import daylight, engine, history, saved
+from . import daylight, engine, history, pictures, saved
 from .art import paint_desktop
 from .color import mix
 from .looks import BY_ID, DOCK_MAX, DOCK_MIN, LOOKS, Choice, in_mode, palette
@@ -82,7 +82,8 @@ class Preview(QWidget):
         name = engine.installed_font(look.fonts)
         if name:
             p.setFont(QFont(name))
-        paint_desktop(p, r, look, pal, look.name, self.wallpaper, self.dock, self.drawer)
+        paint_desktop(p, r, look, pal, look.name, self.wallpaper, self.dock, self.drawer,
+                      pictures.load(self.choice.picture))
         p.end()
         return picture
 
@@ -146,7 +147,8 @@ class LookButton(QAbstractButton):
         self.paint_caption(p, box)
 
     def paint_picture(self, q, box):
-        paint_desktop(q, box, self.look, palette(self.picture()), "")
+        choice = self.picture()
+        paint_desktop(q, box, self.look, palette(choice), "", picture=pictures.load(choice.picture, 400))
 
     def paint_caption(self, p, box):
         pass
@@ -414,6 +416,18 @@ class Window(QWidget):
         self.tint = self._slider(0, 100, "Tint", "neutral to tinted")
         self.tint.valueChanged.connect(lambda v: self.change(tint=v))
 
+        self.photo = QPushButton("Use my own picture")
+        self.photo.clicked.connect(self.pick_picture)
+        self.unphoto = QPushButton("Remove")
+        self.unphoto.clicked.connect(lambda: self.change(picture=None))
+        self.match = QPushButton("Match accent color to picture")
+        self.match.clicked.connect(self.match_accent)
+        photo_box = QGridLayout()
+        photo_box.setSpacing(6)
+        photo_box.addWidget(self.photo, 0, 0)
+        photo_box.addWidget(self.unphoto, 0, 1)
+        photo_box.addWidget(self.match, 1, 0, 1, 2)
+
         self.options = {}
         option_box = QGridLayout()
         option_box.setVerticalSpacing(6)
@@ -453,6 +467,7 @@ class Window(QWidget):
         for title, item in (("Accent color", colors), (None, choose),
                             ("Shade", self._ends(self.shade, "Darker", "Lighter")),
                             ("Tint", self._ends(self.tint, "Neutral", "Tinted")),
+                            ("Wallpaper picture", photo_box),
                             ("Also change", option_box),
                             ("Dock thickness", self._ends(self.dock, "Thinner", "Thicker"))):
             if title:
@@ -542,6 +557,23 @@ class Window(QWidget):
     def custom_accent(self):
         c = QColorDialog.getColor(QColor(palette(self.choice)["accent"]), self, "Choose an accent color")
         self.change(accent=c.name()) if c.isValid() else self.refresh()
+
+    def pick_picture(self):
+        start = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
+        path, _ = QFileDialog.getOpenFileName(self, "Pick a wallpaper picture", start, "Pictures (*.png *.jpg *.jpeg *.webp)")
+        if not path:
+            return
+        try:
+            self.change(picture=pictures.keep(path))
+        except engine.SwitcherooError as e:
+            self.status.setText(str(e))
+
+    def match_accent(self):
+        color = pictures.main_color(self.choice.picture)
+        if color:
+            self.change(accent=color)
+        else:
+            self.status.setText("This picture has no strong color to match.")
 
     def change_option(self, key, on):
         if self.loading:
@@ -675,7 +707,8 @@ class Window(QWidget):
         start = QDir.homePath() + "/" + item.name.replace("/", "-").lstrip(".") + saved.SUFFIX
         path, _ = QFileDialog.getSaveFileName(self, "Save as a file to share", start, f"Switcheroo looks (*{saved.SUFFIX})")
         if path:
-            self.saved_job(lambda: f"Saved {saved.export_to(item, path).name}.")
+            note = " Your wallpaper picture is not included." if item.choice.picture else ""
+            self.saved_job(lambda: f"Saved {saved.export_to(item, path).name}.{note}")
 
     def import_saved(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open a look file", QDir.homePath(), f"Switcheroo looks (*{saved.SUFFIX})")
@@ -788,6 +821,14 @@ class Window(QWidget):
         self.tint.setValue(choice.tint)
         for w in (*self.modes.buttons(), *self.swatches.buttons(), self.shade, self.tint, self.auto_box):
             w.setEnabled(editable)
+        has = pictures.find(choice.picture) is not None
+        wanted = self.state["options"]["wallpaper"]
+        self.photo.setText("Change picture" if has else "Use my own picture")
+        self.photo.setToolTip("" if wanted else "Tick Wallpaper under Also change first")
+        self.unphoto.setVisible(has)
+        self.match.setVisible(has)
+        for w in (self.photo, self.unphoto, self.match):
+            w.setEnabled(editable and wanted)
         self.options["panel"].setText("Taskbar position and size" if self.tab == 0 else "Taskbar (follows Desktop 1)")
         self.options["panel"].setEnabled(self.tab == 0)
         self.options["drawer"].setEnabled(self.tab == 0 and self.state["options"]["panel"])

@@ -1,6 +1,7 @@
 """The looks, and the palette each one produces."""
 import hashlib
 import json
+import re
 from dataclasses import asdict, dataclass, field
 
 from .color import contrast, lighten, mix, on, readable, surface
@@ -112,6 +113,7 @@ class Choice:
     shade: int = 0
     tint: int = 0
     auto: bool = False          # the mode follows the time of day
+    picture: str | None = None  # the user's own wallpaper, a file name from pictures.py
 
     def __post_init__(self):
         if self.look not in BY_ID:
@@ -123,6 +125,8 @@ class Choice:
             if len(h) != 6 or any(c not in "0123456789abcdef" for c in h):
                 raise ValueError("Accent must look like #3a7bd5")
             self.accent = "#" + h
+        if self.picture is not None and not re.fullmatch(r"[0-9a-f]{16}\.(png|jpg|webp)", self.picture):
+            raise ValueError("Unknown picture")
         self.auto = bool(self.auto)
         self.shade = max(-100, min(100, int(self.shade)))
         self.tint = max(0, min(100, int(self.tint)))
@@ -130,7 +134,7 @@ class Choice:
     @property
     def key(self):
         # Bump the number when generated files change, so KDE does not reuse cached ones.
-        raw = json.dumps([2, {k: v for k, v in asdict(self).items() if k != "auto"}], sort_keys=True)
+        raw = json.dumps([2, {k: v for k, v in asdict(self).items() if k != "auto" and (k, v) != ("picture", None)}], sort_keys=True)
         return f"switcheroo-{self.look}-{self.mode}-{hashlib.sha1(raw.encode()).hexdigest()[:6]}"
 
 

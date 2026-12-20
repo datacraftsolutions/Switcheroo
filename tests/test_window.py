@@ -1,5 +1,6 @@
 """The window, used the way a person does: every click and key is a real event sent to the widget."""
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -9,7 +10,8 @@ from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
-from switcheroo import app, engine, history, saved
+from switcheroo import app, engine, history, pictures, saved
+from switcheroo.color import rgb
 from switcheroo.looks import Choice
 
 QT = QApplication.instance() or QApplication(["test"])
@@ -103,6 +105,79 @@ class History(WindowCase):
         self.click(w.kinds.button(2))
         self.assertTrue(w.no_log.isVisible())
         self.assertEqual(json.dumps(w.log_items), "[]")
+
+
+class OwnPicture(WindowCase):
+    def choose(self, w, path, button=None):
+        with mock.patch.object(app.QFileDialog, "getOpenFileName", return_value=(str(path), "")):
+            self.click(button or w.photo)
+
+    def test_pick_match_and_remove(self):
+        w = self.open()
+        self.assertFalse(w.match.isVisible())
+        before = w.preview.grab().toImage()
+        self.choose(w, desk.photo())
+        self.assertNotEqual(w.preview.grab().toImage(), before)
+        self.assertEqual(w.photo.text(), "Change picture")
+        self.click(w.match)
+        r, g, b = rgb(w.choice.accent)
+        self.assertGreater(r, b)   # the sunset, not the dark hills
+        self.assertTrue(w.custom.isChecked())
+        self.click(w.looks.button(3))   # the picture goes along to another look
+        self.assertEqual(w.choice.look, "macos")
+        self.assertTrue(w.choice.picture)
+        self.click(w.unphoto)
+        self.assertIsNone(w.choice.picture)
+        self.assertFalse(w.unphoto.isVisible())
+
+    def test_the_copy_is_what_counts(self):
+        path = desk.photo("gone.png")
+        name = pictures.keep(path)
+        path.unlink()
+        self.assertTrue(pictures.find(name))
+        choice = Choice("win11", picture=name)
+        self.assertNotEqual(choice.key, Choice("win11").key)
+        self.assertEqual(Choice("win11").key, "switcheroo-win11-light-1cc01b")   # as in 1.4.4: nothing reapplies itself
+        pictures.find(name).unlink()
+        self.assertIsNone(pictures.load(name))   # falls back to the look's own
+
+    def test_bad_pictures(self):
+        bad = desk.photo().with_name("notes.png")
+        bad.write_text("not a picture")
+        w = self.open()
+        self.choose(w, bad)
+        self.assertIn("cannot be used", w.status.text())
+        self.assertIsNone(w.choice.picture)
+        self.choose(w, desk.photo("grey.png", ("#999999", "#dddddd", "#555555", "#222222")))
+        self.click(w.match)
+        self.assertIn("no strong color", w.status.text())
+        for name in ("../../etc/passwd", "a.png", 5):
+            self.assertRaises((ValueError, TypeError), Choice, picture=name)
+
+    def test_off_when_wallpapers_are_not_changed(self):
+        w = self.open()
+        w.side_controls.parent().parent().ensureWidgetVisible(w.options["wallpaper"])
+        self.tick(w.options["wallpaper"])
+        self.assertFalse(w.photo.isEnabled())
+
+    def test_saved_but_never_shared(self):
+        name = pictures.keep(desk.photo())
+        item = saved.save("Lake", Choice("ipad", picture=name), 100)
+        self.assertEqual(saved.load()[0].choice.picture, name)
+        path = saved.export_to(item, desk.photo().with_name("lake"))
+        self.assertNotIn("picture", path.read_text())
+        path.write_text(json.dumps(dict(json.loads(path.read_text()), picture=name)))
+        self.assertIsNone(saved.import_from(path).choice.picture)
+
+    def test_unused_pictures_are_cleared(self):
+        colors = ["#f3a25a", "#c2545c", "#1d4e5f", "#0f2c3a"]
+        names = [pictures.keep(desk.photo(f"{n}.png", colors[n:] + colors[:n])) for n in range(4)]
+        for name in names[:3]:
+            os.utime(pictures.find(name), (0, 0))
+        saved.save("Keep", Choice("ipad", picture=names[0]), 100)
+        desk.past("20261201-090000", Choice("win10", picture=names[1]))
+        engine.clean_generated(engine.load_state())
+        self.assertEqual([bool(pictures.find(n)) for n in names], [True, True, False, True])   # the last one is new
 
 
 if __name__ == "__main__":

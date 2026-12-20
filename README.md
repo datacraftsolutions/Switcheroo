@@ -61,6 +61,14 @@ from the zone's main city. Nothing is looked up online.
 Each desktop can be Light, Dark or Auto, and the times are shared. If you pick other colors in KDE's System Settings,
 Switcheroo leaves them alone until you apply a look or move to a desktop with a different look.
 
+## Your own wallpaper
+
+Choose Use my own picture and pick a PNG, JPEG or WebP file. It replaces the look's wallpaper and lock screen picture, and
+stays when you pick another look. Match accent color to picture takes the accent from the picture's most noticeable
+color. Switcheroo keeps its own copy, so you can move or delete the original.
+
+A saved look keeps its picture. A file you share does not include it.
+
 ## Pointer, sounds and lock screen
 
 Each look also has its own mouse pointer, system sounds and lock screen picture. All three are drawn or made by
@@ -111,6 +119,7 @@ press Go back to this desktop. This puts back its colors, taskbar, wallpaper and
     switcheroo apply win11 --auto --dark-from 19:30 --dark-until 7:00
     switcheroo saved      list your saved looks
     switcheroo use "Night work"
+    switcheroo apply ipad --picture ~/Pictures/lake.jpg
     switcheroo apply macos --dark --accent "#3a7bd5" --shade -20 --tint 30 --dock 70
 
 To run it from this folder without installing, use `./switcheroo.sh` in place of `switcheroo`. That needs

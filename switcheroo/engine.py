@@ -345,7 +345,7 @@ def _tidy(keep=None):
 def clean_generated(state):
     """Remove generated themes that no saved choice or snapshot uses."""
     text = " ".join((s / "config" / f).read_text(errors="ignore") for s in snapshots()
-                    for f in ("kdeglobals", "plasmarc", "kwinrc", APPLETS) if (s / "config" / f).is_file())
+                    for f in ("kdeglobals", "plasmarc", "kwinrc", APPLETS, "switcheroo/state.json") if (s / "config" / f).is_file())
     text += " ".join((s / "snapshot.json").read_text() for s in snapshots()) + json.dumps(single_keys())
     keep = set(re.findall(r"switcheroo-[a-z0-9]+-(?:light|dark)-[0-9a-f]{6}", text))
     keep |= set(re.findall(r"switcheroo-(?:pointer|sounds)-[a-z0-9-]+", text))
@@ -356,6 +356,12 @@ def clean_generated(state):
         for p in (DATA / folder).glob("switcheroo-*"):
             if p.name.split(".")[0] not in keep:
                 _remove(p)
+    # The user's pictures. A recent one may be picked in an open window and not applied yet.
+    saved = DATA / "switcheroo/looks.json"
+    text += json.dumps(state) + (saved.read_text(errors="ignore") if saved.is_file() else "")
+    for p in (DATA / "switcheroo/pictures").glob("*"):
+        if p.name not in text and time.time() - p.stat().st_mtime > 86400:
+            _remove(p)
 
 
 def restore(folder, say=lambda s: None):
@@ -628,7 +634,11 @@ def show(choice, options, include_panel, say=lambda s: None):
         step("Setting how windows behave", behavior)
 
     def picture():
+        from . import pictures
         from .art import save_wallpaper
+        mine = pictures.find(choice.picture)
+        if mine:
+            return mine
         path = DATA / f"switcheroo/wallpapers/{key}.png"
         if not path.exists():
             save_wallpaper(look.id, p, path)
@@ -730,7 +740,7 @@ def _apply(state, say):
     if state["desktops"][1]:   # prepare the other look now, so switching is quick
         other = choice_for(state, 0 if index == 1 else 1)
         p = generate_files(other)
-        if state["options"]["wallpaper"]:
+        if state["options"]["wallpaper"] and not other.picture:
             from .art import save_wallpaper
             save_wallpaper(other.look, p, DATA / f"switcheroo/wallpapers/{other.key}.png")
     clean_generated(state)

@@ -591,12 +591,18 @@ class _Drawer:
 VEILS = {"macos": "#8c14141e", "ipad": "#80202433", "pixel": "#59000000", "ubuntu": "#f0262626", "popos": "#59000000"}
 
 
-def paint_desktop(p, rect, look, pal, title="Files", wallpaper=True, dock=100, drawer=False):
+def paint_desktop(p, rect, look, pal, title="Files", wallpaper=True, dock=100, drawer=False, picture=None):
     """A small working picture of the look. Sizes match a 1280 pixel wide screen."""
     k = rect.width() / 1280 * 1.35
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    if wallpaper:
+    if wallpaper and picture:   # cropped to fill, as Plasma does
+        s = max(rect.width() / picture.width(), rect.height() / picture.height())
+        part = QRectF(0, 0, rect.width() / s, rect.height() / s)
+        part.moveCenter(QRectF(picture.rect()).center())
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawImage(rect, picture, part)
+    elif wallpaper:
         paint_wallpaper(p, rect, look.id, pal)
     else:
         p.fillRect(rect, QColor(mix(pal["window"], pal["text"], .25)))
