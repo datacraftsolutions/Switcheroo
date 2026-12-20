@@ -342,5 +342,68 @@ class Taskbar(WindowCase):
         self.assertEqual((options["edge"], options["align"], options["dock"]), ("look", "look", 70))
 
 
+class EveryDesktop(WindowCase):
+    def setUp(self):
+        super().setUp()
+        self.real = 2
+        patch = mock.patch.object(engine, "desktop_count", side_effect=lambda: self.real)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def names(self, w):
+        return [b.text() for b in w.tabs.buttons() if b.isVisible()]
+
+    def test_a_third_desktop(self):
+        self.real = 3
+        w = self.open()
+        self.assertEqual(self.names(w), ["Desktop 1", "Desktop 2", "Desktop 3"])
+        self.click(w.tabs.button(2))
+        self.assertFalse(w.looks.button(3).isEnabled())   # follows Desktop 1 until asked
+        self.tick(w.second)
+        self.click(w.looks.button(3))
+        self.assertEqual([d and d["look"] for d in w.state["desktops"]], ["win11", None, "macos"])
+        self.click(w.tabs.button(1))
+        self.assertEqual((w.choice.look, w.second.isChecked()), ("win11", False))
+        self.click(w.tabs.button(2))
+        self.tick(w.second)
+        self.assertEqual(w.state["desktops"][1:], [None])
+
+    def test_adding(self):
+        w = self.open()
+        self.assertIs(w.focusWidget(), w.tabs.button(0))   # so Space does not add one by accident
+        self.click(w.add_tab)
+        self.click(w.looks.button(4))
+        self.click(w.add_tab)
+        self.assertEqual(self.names(w), ["1", "2", "3", "4"])
+        self.assertEqual([d and d["look"] for d in w.state["desktops"]], ["win11", None, "ipad", "win11"])
+        for _ in range(6):
+            self.click(w.add_tab)
+        self.assertFalse(w.add_tab.isVisible())
+        self.assertLessEqual(w.minimumSizeHint().width(), 1120)
+        with mock.patch.object(engine, "apply", side_effect=lambda state, say: engine.save_state(state)):
+            self.click(w.go)
+            self.finish(w)
+        self.assertEqual(len(engine.load_state()["desktops"]), 10)
+
+    def test_going_back_to_fewer(self):
+        engine.save_state(dict(engine.load_state(), desktops=[asdict(Choice("win10")), None, asdict(Choice("macos"))]))
+        w = self.open()
+        self.click(w.tabs.button(2))
+        w.take(dict(engine.load_state(), desktops=[asdict(Choice("win10")), None]))
+        w.refresh()
+        self.assertEqual((len(self.names(w)), w.tab), (2, 1))
+
+    def test_old_and_odd_files(self):
+        one, two = asdict(Choice("win10")), asdict(Choice("macos"))
+        engine.save_state(engine.load_state())
+        for old, want in (([one, None], [one, None]), ([one, two], [one, two]), ([one], [one, None]),
+                          ([one, None, None, None], [one, None]), ([one] * 30, [one] * 10)):
+            engine.STATE.write_text(json.dumps({"desktops": old, "options": {}}))
+            self.assertEqual(engine.load_state()["desktops"], want)
+        state = {"desktops": [one, None, two], "options": engine.DEFAULT_OPTIONS}
+        self.assertEqual([engine.choice_for(state, i).look for i in range(5)], ["win10", "win10", "macos", "win10", "win10"])
+        self.assertTrue(engine.needs_watcher(state))
+
+
 if __name__ == "__main__":
     unittest.main()

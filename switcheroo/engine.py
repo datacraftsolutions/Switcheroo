@@ -23,6 +23,7 @@ POINTERS = HOME / ".icons"   # the one personal folder that KDE, GTK and X11 pro
 AUTOSTART = CONFIG / "autostart/switcheroo-watch.desktop"
 TRAY = CONFIG / "autostart/switcheroo-tray.desktop"   # its presence is the setting. Not in the snapshots: undo leaves it
 KEEP_SNAPSHOTS = 20
+MOST_DESKTOPS = 10
 PROJECT = Path(__file__).resolve().parent.parent
 
 # Everything an apply can change.
@@ -185,8 +186,8 @@ def read_state(path):
     state = {"desktops": [], "options": dict(DEFAULT_OPTIONS)}
     try:
         saved = json.loads(path.read_text())
-        one, two = saved["desktops"]
-        state["desktops"] = [asdict(Choice(**one)), asdict(Choice(**two)) if two else None]
+        one, *others = saved["desktops"][:MOST_DESKTOPS]
+        state["desktops"] = trimmed([asdict(Choice(**one)), *(asdict(Choice(**d)) if d else None for d in others)])
         for k, v in saved["options"].items():
             if k == "dock":
                 state["options"][k] = max(DOCK_MIN, min(DOCK_MAX, int(v)))
@@ -205,8 +206,14 @@ def read_state(path):
 
 
 def needs_watcher(state):
-    one, two = state["desktops"]
-    return bool(two or one["auto"])
+    one, *others = state["desktops"]
+    return bool(any(others) or one["auto"])
+
+
+def trimmed(desktops):
+    """Without the desktops at the end that just follow the first. Always at least two entries."""
+    n = max([1, *(i for i, d in enumerate(desktops) if d)])
+    return (desktops + [None])[:n + 1]
 
 
 def save_state(state):
@@ -230,15 +237,23 @@ def current_desktop():
         return 0
 
 
-def ensure_second_desktop():
-    if len(_kwin_desktops("desktops")) < 2:
+def desktop_count():
+    try:
+        return len(_kwin_desktops("desktops"))
+    except (SwitcherooError, ValueError, KeyError):
+        return 1
+
+
+def ensure_desktops(wanted):
+    for n in range(len(_kwin_desktops("desktops")), wanted):
         run("busctl", "--user", "call", "org.kde.KWin", "/VirtualDesktopManager",
-            "org.kde.KWin.VirtualDesktopManager", "createDesktop", "us", 1, "Desktop 2")
+            "org.kde.KWin.VirtualDesktopManager", "createDesktop", "us", n, f"Desktop {n + 1}")
 
 
 def choice_for(state, index):
-    second = state["desktops"][1]
-    choice = Choice(**(second if index == 1 and second else state["desktops"][0]))
+    """A desktop without a look of its own has the first one's."""
+    desktops = state["desktops"]
+    choice = Choice(**((desktops[index] if index < len(desktops) else None) or desktops[0]))
     return in_mode(choice, "dark" if daylight.is_dark(state["options"]) else "light") if choice.auto else choice
 
 
@@ -728,8 +743,8 @@ def _apply(state, say):
     say("Saving your current desktop")
     take_snapshot("Before " + BY_ID[state["desktops"][0]["look"]].name)
     save_state(state)
-    if state["desktops"][1]:
-        ensure_second_desktop()
+    if any(state["desktops"][1:]):
+        ensure_desktops(len(trimmed(state["desktops"])))
     index = current_desktop()
     # The taskbar's position always follows the first desktop, so it does not jump around.
     problems = show(choice_for(state, index), dict(state["options"], panel=False), False, say)
@@ -740,8 +755,12 @@ def _apply(state, say):
             arrange_panel(BY_ID[first.look], state["options"], first.mode == "dark")
         except SwitcherooError as e:
             problems.append(f"Arranging the taskbar: {e}")
-    if state["desktops"][1]:   # prepare the other look now, so switching is quick
-        other = choice_for(state, 0 if index == 1 else 1)
+    ready = {choice_for(state, index).key}
+    for i, own in enumerate(state["desktops"]):   # prepare the other looks now, so switching is quick
+        other = choice_for(state, i)
+        if not own or other.key in ready:
+            continue
+        ready.add(other.key)
         p = generate_files(other)
         if state["options"]["wallpaper"] and not other.picture:
             from .art import save_wallpaper
@@ -752,7 +771,7 @@ def _apply(state, say):
 
 
 def sync_watcher(state):
-    """The watcher runs only while Desktop 2 has its own look or a look follows the time of day.
+    """The watcher runs only while another desktop has its own look or a look follows the time of day.
     It stops by itself otherwise."""
     if not needs_watcher(state):
         AUTOSTART.unlink(missing_ok=True)

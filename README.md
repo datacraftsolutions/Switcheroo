@@ -102,6 +102,12 @@ To share one, pick it, then choose Edit and "Save as a file to share". The other
 double-clicking it, or with Open a look file. The file holds only the look's name and settings. Fonts and icons are not
 included, so it can look a little different on a computer that does not have the same ones.
 
+## A look for each desktop
+
+Plasma can have several virtual desktops, and each can have its own look. Pick a desktop at the top of the window and
+tick "Give this desktop its own look", or press + to add a desktop. Desktops without a look of their own follow Desktop 1
+and have a dashed outline. You can have looks on up to 10 desktops. The look changes a few seconds after you switch.
+
 ## Taskbar and dock
 
 Under Taskbar or dock you can move it to another side of the screen, center its icons or put them at the start, hide it
@@ -133,6 +139,7 @@ press Go back to this desktop. This puts back its colors, taskbar, wallpaper and
     switcheroo saved      list your saved looks
     switcheroo use "Night work"
     switcheroo apply win11 --edge left --icons start --hide
+    switcheroo apply ubuntu --dark --desktop 3
     switcheroo apply ipad --picture ~/Pictures/lake.jpg
     switcheroo apply macos --dark --accent "#3a7bd5" --shade -20 --tint 30 --dock 70
 
@@ -145,15 +152,15 @@ One palette (`looks.py`) is turned into theme files (`generate.py`) for KDE and 
 window borders and the taskbar. `engine.py` saves a snapshot before every change, then applies them.
 `panel.js` arranges the taskbar: your own panel keeps the tray, clock and other widgets, and the launcher and pinned
 apps move to a separate dock for the macOS, iPad, Pixel, Ubuntu and Pop!_OS looks. `drawer/` is the app drawer,
-a Plasma widget with one layout per look; it takes the place of your launcher unless "App drawer" is unticked. `watch.py` runs only while Desktop 2 has its own look
-or a look is on Auto, and `daylight.py` decides when it is dark. `windows.py` lists how windows
+a Plasma widget with one layout per look; it takes the place of your launcher unless "App drawer" is unticked. `watch.py` runs only while another desktop has its own look
+or a look is on Auto, and `daylight.py` decides when it is dark. `tray.py` is the tray icon, `history.py` lists the snapshots and `pictures.py` keeps your wallpapers. `windows.py` lists how windows
 behave, and `kwin/` has the snap layouts and tiling. `pointers.py` draws the mouse pointers and `chimes.py` makes the sounds.
 Snapshots are in `~/.local/share/switcheroo/snapshots`;
 the first one is never deleted.
 
 ## Limits
 
-- KDE has one color scheme for all apps, so windows on both desktops change together when you switch.
+- KDE has one color scheme for all apps, so windows on every desktop change together when you switch.
 - The taskbar's position always follows Desktop 1.
 - Some open apps, mostly GNOME ones, need reopening to change.
 - Apps with their own themes (terminal color profiles, some Electron apps) at most follow light or dark.

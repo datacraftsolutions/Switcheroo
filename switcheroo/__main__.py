@@ -21,7 +21,7 @@ def main():
     sub.add_parser("saved", help="list your saved looks")
     u = sub.add_parser("use", help="apply a saved look")
     u.add_argument("name")
-    u.add_argument("--desktop", type=int, choices=(1, 2), default=1)
+    u.add_argument("--desktop", type=int, choices=range(1, 11), metavar="1-10", default=1)
     o = sub.add_parser("open", help="open the app, and add a shared look file if you give one")
     o.add_argument("file", nargs="?")
     sub.add_parser("install", help="add Switcheroo to the app menu")
@@ -39,7 +39,7 @@ def main():
     a.add_argument("--edge", choices=EDGES, help="which side of the screen the taskbar is on")
     a.add_argument("--icons", choices=ALIGNS, help="where its icons are")
     a.add_argument("--hide", action=argparse.BooleanOptionalAction, help="hide the taskbar until you point at it")
-    a.add_argument("--desktop", type=int, choices=(1, 2), default=1)
+    a.add_argument("--desktop", type=int, choices=range(1, 11), metavar="1-10", default=1)
     args = parser.parse_args()
     if args.command in (None, "open"):
         from .app import main as window
@@ -87,6 +87,7 @@ def main():
             if not item:
                 raise ValueError(f"You have no saved look called {args.name}. See them with: switcheroo saved")
             state = engine.load_state()
+            state["desktops"] += [None] * (args.desktop - len(state["desktops"]))
             state["desktops"][args.desktop - 1] = asdict(item.choice)
             if args.desktop == 1:
                 state["options"]["dock"] = item.dock
@@ -94,6 +95,7 @@ def main():
         elif args.command == "apply":
             from . import pictures
             state = engine.load_state()
+            state["desktops"] += [None] * (args.desktop - len(state["desktops"]))
             state["desktops"][args.desktop - 1] = asdict(Choice(
                 args.look, "dark" if args.dark else "light", args.accent, args.shade, args.tint, args.auto,
                 pictures.keep(args.picture) if args.picture else None))

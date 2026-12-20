@@ -301,13 +301,20 @@ class Window(QWidget):
         self.tabs = QButtonGroup(self)
         tab_row = QHBoxLayout()
         tab_row.setSpacing(4)
-        for i, name in enumerate(("Desktop 1", "Desktop 2")):
-            b = QPushButton(name, checkable=True, objectName="tab")
+        self.tab_name = QLabel("Desktop")
+        self.add_tab = QPushButton("+", objectName="add")
+        self.add_tab.setAccessibleName("Add a desktop")
+        self.add_tab.setToolTip("Add a desktop with its own look")
+        self.add_tab.clicked.connect(self.add_desktop)
+        tab_row.addWidget(self.tab_name)
+        for i in range(engine.MOST_DESKTOPS):   # fill_tabs shows as many as needed
+            b = QPushButton(checkable=True, objectName="tab")
+            b.setAccessibleName(f"Desktop {i + 1}")
             self.tabs.addButton(b, i)
             tab_row.addWidget(b)
-        self.tabs.button(0).setChecked(True)
+        tab_row.addWidget(self.add_tab)
         self.tabs.idClicked.connect(self.change_tab)
-        self.second = QCheckBox("Give Desktop 2 its own look")
+        self.second = QCheckBox("Give this desktop its own look")
         self.second.toggled.connect(self.toggle_second)
         tab_row.addSpacing(12)
         tab_row.addWidget(self.second)
@@ -548,6 +555,7 @@ class Window(QWidget):
         page.addLayout(left, 1)
         page.addWidget(side)
         self.log_items = []
+        self.fill_tabs()
         self.fill_shelf()
         self.fill_log()
         self.refresh()
@@ -583,7 +591,7 @@ class Window(QWidget):
     def change(self, **values):
         if self.loading:
             return
-        self.state["desktops"][self.tab] = asdict(Choice(**dict(asdict(self.choice), **values)))
+        self.give_own(asdict(Choice(**dict(asdict(self.choice), **values))))
         self.status.clear()
         self.refresh()
 
@@ -636,8 +644,35 @@ class Window(QWidget):
     def toggle_second(self, on):
         if self.loading:
             return
-        self.state["desktops"][1] = dict(self.state["desktops"][0]) if on else None
+        self.give_own(dict(self.state["desktops"][0]) if on else None)
         self.refresh()
+
+    def give_own(self, choice):
+        """Set what is picked for the desktop of this tab. None: it follows Desktop 1."""
+        desktops = self.state["desktops"]
+        desktops += [None] * (self.tab + 1 - len(desktops))
+        desktops[self.tab] = choice
+        self.state["desktops"] = engine.trimmed(desktops)
+
+    def fill_tabs(self, more=0):
+        """One tab for each desktop there is, and for those that applying will add."""
+        n = min(engine.MOST_DESKTOPS, max(engine.desktop_count(), len(self.state["desktops"]), more))
+        self.tab = min(self.tab, n - 1)
+        self.tab_count = n
+        for i, b in enumerate(self.tabs.buttons()):   # only numbers once the names would not fit
+            b.setText(f"Desktop {i + 1}" if n < 4 else str(i + 1))
+            b.setProperty("slim", n > 3)
+            b.setVisible(i < n)
+        self.tabs.button(self.tab).setChecked(True)
+        self.tab_name.setVisible(n > 3)
+        self.add_tab.setVisible(n < engine.MOST_DESKTOPS)
+
+    def add_desktop(self):
+        self.tab, self.past = self.tab_count, None
+        self.give_own(dict(self.state["desktops"][0]))
+        self.fill_tabs()
+        self.refresh()
+        self.status.setText(f"Press Apply look to add Desktop {self.tab + 1}.")
 
     # --- Past desktops
 
@@ -700,7 +735,7 @@ class Window(QWidget):
 
     def pick_saved(self, i):
         item = self.items[i]
-        self.state["desktops"][self.tab] = asdict(item.choice)
+        self.give_own(asdict(item.choice))
         if self.tab == 0:   # the dock belongs to Desktop 1
             self.state["options"]["dock"] = item.dock
         self.status.clear()
@@ -788,6 +823,7 @@ class Window(QWidget):
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self.worker \
                 and hasattr(self, "log_items"):
             self.tray.setChecked(engine.tray_on())
+            self.fill_tabs(more=self.tab_count if self.state != self.loaded else 0)
             now = engine.load_state()
             changed = now != self.loaded and self.state == self.loaded   # never drops what was picked here
             if changed:
@@ -810,8 +846,8 @@ class Window(QWidget):
         else:
             self.show_past()
         self.side_controls.setEnabled(not self.past)
-        self.peek.setVisible(self.tab == 0 and not self.past)   # Desktop 2 has Desktop 1's drawer
-        self.second.setVisible(self.tab == 1 and not self.past)
+        self.peek.setVisible(self.tab == 0 and not self.past)   # the others have Desktop 1's drawer
+        self.second.setVisible(self.tab > 0 and not self.past)
         self.go.setText("Go back to this desktop" if self.past else "Apply look")
         self.loading = False
 
@@ -838,8 +874,14 @@ class Window(QWidget):
 
     def show_controls(self):
         choice, pal = self.choice, palette(self.choice)
-        editable = self.tab == 0 or bool(self.state["desktops"][1])
-        self.second.setChecked(bool(self.state["desktops"][1]))
+        desktops = self.state["desktops"]
+        own = self.tab < len(desktops) and bool(desktops[self.tab])
+        editable = self.tab == 0 or own
+        self.second.setChecked(own)
+        for i, b in enumerate(self.tabs.buttons()):
+            follows = i > 0 and not (i < len(desktops) and desktops[i])
+            b.setProperty("follows", follows)
+            b.setToolTip("Looks like Desktop 1" if follows else BY_ID[engine.choice_for(self.state, i).look].name)
         for b in self.looks.buttons():
             b.setChecked(b.look.id == choice.look)
             b.restyle(choice.mode, pal["text"], pal["accent"])
@@ -899,7 +941,7 @@ class Window(QWidget):
         has_drawer = self.tab == 0 and options["panel"] and options["drawer"]
         self.peek.setEnabled(has_drawer)
         self.peek.setToolTip("" if has_drawer else "Tick App drawer under Also change first")
-        # Desktop 2 keeps Desktop 1's taskbar, and an unchanged taskbar is not resized.
+        # Other desktops keep Desktop 1's taskbar, and an unchanged taskbar is not resized.
         self.preview.show_choice(choice, pal, options["wallpaper"], taskbar(BY_ID[choice.look], options if options["panel"] else None),
                                  self.peek.isChecked() and has_drawer)
         self.dress(pal, BY_ID[choice.look])
@@ -941,6 +983,9 @@ class Window(QWidget):
             QLabel#heading {{ font-weight: 600; }}
             QLabel#note {{ color: {p['muted']}; font-size: 9pt; }}
             QPushButton, QToolButton {{ background: {p['button']}; border: 1px solid {p['border']}; border-radius: {r}px; padding: 7px 14px; }}
+            QPushButton#tab[slim="true"], QPushButton#add {{ padding: 7px 11px; }}
+            QPushButton#tab[slim="true"]:focus, QPushButton#add:focus {{ padding: 6px 10px; }}
+            QPushButton#tab[follows="true"] {{ color: {p['muted']}; border-style: dashed; }}
             QPushButton:hover, QToolButton:hover {{ background: {hover}; }}
             QPushButton:focus, QToolButton:focus {{ border: 2px solid {p['accent']}; padding: 6px 13px; }}
             QPushButton:disabled, QToolButton:disabled, QCheckBox:disabled {{ color: {mix(p['text'], p['window'], .5)}; }}
@@ -1012,6 +1057,7 @@ class Window(QWidget):
             c.setChecked(state["options"][k])
         self.dock.setValue(state["options"]["dock"])
         self.loading = False
+        self.fill_tabs()
 
     def finish(self, problems, error, done):
         self.worker.wait()
@@ -1031,7 +1077,7 @@ class Window(QWidget):
     def setEnabledAll(self, on):
         for w in (self.go, self.side, self.edit, self.bring, self.keep):
             w.setEnabled(on)
-        for b in (*self.looks.buttons(), *self.saved.buttons(), *self.pasts.buttons(), *self.tabs.buttons(), *self.kinds.buttons()):
+        for b in (*self.looks.buttons(), *self.saved.buttons(), *self.pasts.buttons(), *self.tabs.buttons(), self.add_tab, *self.kinds.buttons()):
             b.setEnabled(on)
         if on:
             has = bool(engine.snapshots())

@@ -45,3 +45,11 @@ The details behind the README, for whoever changes the code. Update it when beha
 - Hiding applies to the taskbar or dock, never to the thin top bar. Turning it off shows only a panel that Switcheroo hid.
 - A taskbar on the left or right is at least 48 pixels wide, so the clock fits.
 - The start menu opens next to the taskbar, on whichever side it is, in the preview and for real.
+
+## Looks for each desktop
+
+- Desktop 1 always has a look. Desktops 2 to 10 have their own or follow Desktop 1, and only Desktop 1 decides the
+  taskbar, dock and app drawer.
+- There is a tab for each desktop Plasma has, and at least two. With four or more, the tabs show only numbers.
+- Desktops that do not exist yet are made when the look is applied. Switcheroo never removes a desktop.
+- Settings saved by older versions, which knew two desktops, work as they are.
