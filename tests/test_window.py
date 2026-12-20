@@ -2,15 +2,16 @@
 import json
 import os
 import unittest
+from dataclasses import asdict
 from unittest import mock
 
 import test_switcheroo   # noqa: F401  (sets up the throwaway home)
 import desk
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import QEvent, QPoint, Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
-from switcheroo import app, engine, history, pictures, saved
+from switcheroo import app, engine, history, pictures, saved, tray
 from switcheroo.color import rgb
 from switcheroo.looks import Choice
 
@@ -178,6 +179,103 @@ class OwnPicture(WindowCase):
         desk.past("20261201-090000", Choice("win10", picture=names[1]))
         engine.clean_generated(engine.load_state())
         self.assertEqual([bool(pictures.find(n)) for n in names], [True, True, False, True])   # the last one is new
+
+
+class TrayIcon(WindowCase):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(engine, "background")   # no background programs from tests
+        self.background = patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(lambda: engine.TRAY.unlink(missing_ok=True))
+
+    def tray(self):
+        engine.set_tray(True)
+        t = tray.Tray()
+        self.addCleanup(t.deleteLater)
+        return t
+
+    def choose(self, menu, text):
+        menu.popup(QPoint(0, 0))
+        self.assertTrue(QTest.qWaitForWindowExposed(menu))
+        action = next(a for a in menu.actions() if a.text() == text)
+        self.assertTrue(action.isEnabled())
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
+        QT.processEvents()
+
+    def texts(self, t, checked=False):
+        return [a.text() for a in t.menu.actions() if not a.isSeparator() and (a.isChecked() or not checked)]
+
+    def pick(self, t, text):
+        with mock.patch.object(engine, "apply", side_effect=lambda state, say: engine.save_state(state)) as apply:
+            self.choose(t.menu, text)
+            self.finish(t)
+        return apply.call_args[0][0]
+
+    def test_menu(self):
+        engine.save_state(dict(engine.load_state()))
+        saved.save("Work & play", Choice("ubuntu", "dark", tint=20), 80)
+        t = self.tray()
+        self.assertEqual(self.texts(t, checked=True), ["Light"])
+        state = self.pick(t, "Dark")
+        self.assertEqual((state["desktops"][0]["look"], state["desktops"][0]["mode"]), ("win11", "dark"))
+        self.assertEqual(self.texts(t, checked=True), ["Dark"])
+        state = self.pick(t, "Work && play")
+        self.assertEqual((state["desktops"][0]["look"], state["options"]["dock"]), ("ubuntu", 80))
+        self.assertEqual(self.texts(t, checked=True), ["Dark", "Work && play"])
+
+    def test_changes_the_desktop_on_screen(self):
+        engine.save_state(dict(engine.load_state(), desktops=[asdict(Choice("win10")), asdict(Choice("macos"))]))
+        with mock.patch.object(engine, "current_desktop", return_value=1):
+            state = self.pick(self.tray(), "Dark")
+        self.assertEqual([d["mode"] for d in state["desktops"]], ["light", "dark"])
+
+    def test_before_any_look(self):
+        t = self.tray()
+        self.assertEqual([a.isEnabled() for a in t.menu.actions() if a.text() in ("Light", "Dark", "Auto", "Undo last change")],
+                         [False] * 4)
+
+    def test_failure_is_shown(self):
+        engine.save_state(engine.load_state())
+        t = self.tray()
+        with mock.patch.object(engine, "apply", side_effect=engine.SwitcherooError("No luck")), \
+                mock.patch.object(t.icon, "showMessage") as message:
+            self.choose(t.menu, "Dark")
+            self.finish(t)
+        self.assertEqual(message.call_args[0][:2], ("Not applied", "No luck"))
+        self.assertIn("Dark", self.texts(t))
+        self.assertTrue(t.menu.actions()[0].isEnabled())
+        desk.some_history()
+        t.fill()
+        with mock.patch.object(engine, "undo", return_value=[]) as undo:
+            self.choose(t.menu, "Undo last change")
+            self.finish(t)
+        self.assertTrue(undo.called)
+
+    def test_turning_it_on_and_off(self):
+        w = self.open()
+        menu = w.more.menu()
+        self.choose(menu, "Show in the system tray")
+        self.assertTrue(engine.tray_on())
+        self.background.assert_called_once_with("tray")
+        t = tray.Tray()
+        self.addCleanup(t.deleteLater)
+        with mock.patch.object(tray.QApplication, "quit") as leave:
+            self.choose(t.menu, "Remove this icon")
+            self.assertTrue(leave.called)
+        self.assertFalse(engine.tray_on())
+        self.assertNotIn(str(engine.TRAY.name), str(engine.CONFIG_FILES))   # undo does not bring it back
+
+    def test_open_window_keeps_up(self):
+        w = self.open()
+        engine.save_state(dict(w.state, desktops=[asdict(Choice("ipad")), None]))
+        with mock.patch.object(w, "isActiveWindow", return_value=True):
+            QT.sendEvent(w, QEvent(QEvent.Type.ActivationChange))
+            self.assertEqual(w.choice.look, "ipad")
+            self.click(w.looks.button(3))
+            engine.save_state(dict(w.state, desktops=[asdict(Choice("win10")), None]))
+            QT.sendEvent(w, QEvent(QEvent.Type.ActivationChange))
+            self.assertEqual(w.choice.look, "macos")   # picked here and not applied yet
 
 
 if __name__ == "__main__":

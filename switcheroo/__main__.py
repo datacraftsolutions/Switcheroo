@@ -10,6 +10,8 @@ def main():
     parser.add_argument("--version", action="version", version=f"Switcheroo {__version__}")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("watch", help="change looks when you switch virtual desktops")
+    t = sub.add_parser("tray", help="show the tray icon, now and after logging in")
+    t.add_argument("--off", action="store_true", help="remove it")
     sub.add_parser("undo", help="undo the last change")
     sub.add_parser("restore", help="go back to the desktop from before Switcheroo")
     sub.add_parser("history", help="list your past desktops")
@@ -51,6 +53,16 @@ def main():
     if args.command == "watch":
         from .watch import main as watch
         return watch()
+    if args.command == "tray":
+        from . import engine
+        if args.off:
+            engine.set_tray(False)
+            return 0
+        if not engine.tray_on():
+            engine.set_tray(True)   # starts this command again, on its own
+            return 0
+        from .tray import main as tray
+        return tray()
     if args.command == "install":
         from .engine import DATA, PROJECT, write
         entry = DATA / "applications/switcheroo.desktop"

@@ -102,6 +102,12 @@ To share one, pick it, then choose Edit and "Save as a file to share". The other
 double-clicking it, or with Open a look file. The file holds only the look's name and settings. Fonts and icons are not
 included, so it can look a little different on a computer that does not have the same ones.
 
+## Tray icon
+
+Choose More, then "Show in the system tray". Its menu switches between light, dark and auto, applies a saved look or
+undoes the last change, without opening the app. It changes the desktop you are on if that has its own look, and
+Desktop 1 otherwise. The icon comes back each time you log in, until you choose Remove this icon.
+
 ## History
 
 Each time you apply a look, the desktop you had before is kept. Choose History to see them, pick one to preview it, and
@@ -112,6 +118,7 @@ press Go back to this desktop. This puts back its colors, taskbar, wallpaper and
 
     switcheroo            open the app
     switcheroo undo       undo the last change
+    switcheroo tray       show the tray icon, or remove it with --off
     switcheroo history    list your past desktops
     switcheroo back 2     go back to number 2 in that list
     switcheroo restore    go back to the desktop from before Switcheroo

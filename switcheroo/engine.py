@@ -21,6 +21,7 @@ STATE = CONFIG / "switcheroo/state.json"
 SNAPSHOTS = DATA / "switcheroo/snapshots"
 POINTERS = HOME / ".icons"   # the one personal folder that KDE, GTK and X11 programs all search
 AUTOSTART = CONFIG / "autostart/switcheroo-watch.desktop"
+TRAY = CONFIG / "autostart/switcheroo-tray.desktop"   # its presence is the setting. Not in the snapshots: undo leaves it
 KEEP_SNAPSHOTS = 20
 PROJECT = Path(__file__).resolve().parent.parent
 
@@ -754,8 +755,30 @@ def sync_watcher(state):
     if not needs_watcher(state):
         AUTOSTART.unlink(missing_ok=True)
         return
-    write(AUTOSTART, "[Desktop Entry]\nType=Application\nName=Switcheroo automatic changes\n"
-                     f'TryExec={PROJECT / "switcheroo.sh"}\n'   # ignored once Switcheroo is removed
-                     f'Exec="{PROJECT / "switcheroo.sh"}" watch\nOnlyShowIn=KDE;\nNoDisplay=true\n')
-    subprocess.Popen([str(PROJECT / "switcheroo.sh"), "watch"], start_new_session=True,
+    _start_at_login(AUTOSTART, "Switcheroo automatic changes", "watch")
+
+
+def tray_on():
+    return TRAY.is_file()
+
+
+def set_tray(on):
+    """Show or remove the tray icon. A running one notices the file is gone and stops."""
+    if on:
+        _start_at_login(TRAY, "Switcheroo tray icon", "tray")
+    else:
+        TRAY.unlink(missing_ok=True)
+
+
+def _start_at_login(file, name, command):
+    """And start it now. A second copy stops by itself."""
+    write(file, f"[Desktop Entry]\nType=Application\nName={name}\n"
+                f'TryExec={PROJECT / "switcheroo.sh"}\n'   # ignored once Switcheroo is removed
+                f'Exec="{PROJECT / "switcheroo.sh"}" {command}\nOnlyShowIn=KDE;\nNoDisplay=true\n')
+    background(command)
+
+
+def background(*command):
+    """Start another Switcheroo that keeps running when this one closes."""
+    subprocess.Popen([str(PROJECT / "switcheroo.sh"), *command], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

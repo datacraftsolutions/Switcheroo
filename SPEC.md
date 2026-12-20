@@ -27,3 +27,12 @@ The details behind the README, for whoever changes the code. Update it when beha
 - If the copy is gone, the look's own wallpaper is used.
 - Files to share never contain it, and one found in an opened file is ignored.
 - Looks without a picture keep the same theme names as in 1.4.4, so updating does not reapply anything.
+
+## Tray icon
+
+- It is on while `autostart/switcheroo-tray.desktop` exists. The file is not in the snapshots, so undo and restore
+  leave the icon as it is. Deleting the file closes the icon.
+- It is its own program and works while the window is closed. Only one runs at a time.
+- The whole menu is off while a change runs. Light, Dark and Auto are off if the desktop is not Switcheroo's.
+- A window that is open takes over changes made elsewhere when it becomes active, unless something was picked in it and
+  not applied yet.

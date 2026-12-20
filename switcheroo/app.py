@@ -1,5 +1,6 @@
 """The Switcheroo window."""
 import sys
+from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime
 
@@ -265,6 +266,7 @@ class Window(QWidget):
         super().__init__()
         self.setWindowTitle("Switcheroo")
         self.state, self.tab, self.worker, self.loading = engine.load_state(), 0, None, False
+        self.loaded = deepcopy(self.state)   # to see whether anything was picked since
         self.past = None   # the past desktop picked on the History page
         room = self.screen().availableSize()
         self.resize(min(1120, room.width()), min(820, room.height() - 40))   # leave space for the title bar
@@ -454,7 +456,12 @@ class Window(QWidget):
         self.back.clicked.connect(lambda: self.start(engine.undo, "Undone. Reopen any app that still looks different."))
         self.more = QToolButton(text="More", popupMode=QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.more)
-        menu.addAction("Restore my original desktop", self.original)
+        self.tray = menu.addAction("Show in the system tray")
+        self.tray.setCheckable(True)
+        self.tray.setChecked(engine.tray_on())
+        self.tray.triggered.connect(self.toggle_tray)
+        menu.addSeparator()
+        self.restore = menu.addAction("Restore my original desktop", self.original)
         self.more.setMenu(menu)
 
         # The adjustments scroll on a small screen; the buttons below them always stay in view.
@@ -507,7 +514,7 @@ class Window(QWidget):
         self.night.timeout.connect(lambda: self.choice.auto and not self.worker and self.refresh())
         self.night.start()
         self.back.setEnabled(bool(engine.snapshots()))
-        self.more.setEnabled(bool(engine.snapshots()))
+        self.restore.setEnabled(bool(engine.snapshots()))
 
     def _slider(self, low, high, name, hint):
         s = QSlider(Qt.Orientation.Horizontal, minimum=low, maximum=high)
@@ -736,15 +743,20 @@ class Window(QWidget):
         return box.clickedButton() is yes
 
     def changeEvent(self, event):
-        # Another Switcheroo window or command may have changed the lists.
+        # The tray icon, a command or another window may have changed things.
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self.worker \
                 and hasattr(self, "log_items"):
+            self.tray.setChecked(engine.tray_on())
+            now = engine.load_state()
+            changed = now != self.loaded and self.state == self.loaded   # never drops what was picked here
+            if changed:
+                self.take(now)
             looks, log = saved.load() != self.items, history.load() != self.log_items
             if looks:
                 self.fill_shelf()
             if log:
                 self.fill_log()
-            if looks or log:
+            if looks or log or changed:
                 self.refresh()
         super().changeEvent(event)
 
@@ -915,6 +927,11 @@ class Window(QWidget):
         name = BY_ID[self.state["desktops"][0]["look"]].name
         self.start(lambda say: engine.apply(state, say), f"{name} look applied. Reopen any app that still looks different.")
 
+    def toggle_tray(self, on):
+        engine.set_tray(on)
+        self.status.setText("The icon is in the system tray. It comes back each time you log in." if on
+                            else "The tray icon is gone.")
+
     def original(self):
         answer = QMessageBox.question(
             self, "Restore my original desktop",
@@ -932,15 +949,18 @@ class Window(QWidget):
         self.worker.finished_with.connect(lambda problems, error: self.finish(problems, error, done))
         self.worker.start()
 
+    def take(self, state):
+        """Show what is on the desktop now."""
+        self.state, self.loaded, self.loading = state, deepcopy(state), True
+        for k, c in self.options.items():
+            c.setChecked(state["options"][k])
+        self.dock.setValue(state["options"]["dock"])
+        self.loading = False
+
     def finish(self, problems, error, done):
         self.worker.wait()
         self.worker, self.past = None, None
-        self.state = engine.load_state()
-        self.loading = True
-        for k, c in self.options.items():
-            c.setChecked(self.state["options"][k])
-        self.dock.setValue(self.state["options"]["dock"])
-        self.loading = False
+        self.take(engine.load_state())
         self.setEnabledAll(True)
         self.fill_log()
         self.refresh()
@@ -960,7 +980,7 @@ class Window(QWidget):
         if on:
             has = bool(engine.snapshots())
             self.back.setEnabled(has)
-            self.more.setEnabled(has)
+            self.restore.setEnabled(has)
 
     def closeEvent(self, event):
         if self.worker:   # never stop halfway through a change
